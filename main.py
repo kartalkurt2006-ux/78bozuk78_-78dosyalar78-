@@ -636,6 +636,51 @@ def run_scanner():
               pass
             # =========================================================================
 
+            # =========================================================================
+            # 🎯 SÜPER 5 CROSS (1 Saatlik Güncel Yapı: +DI > 24 ve -DI Keser, MFI >= 50 / Keser, HMA 20 Altında / Keser)
+            # =========================================================================
+            try:
+              di_plus_gt_24 = (
+                  (not pd.isna(plus_di_1h))
+                  and (not pd.isna(minus_di_1h))
+                  and (len(plus_di_ser_1h) >= 2)
+                  and (len(minus_di_ser_1h) >= 2)
+                  and (not pd.isna(plus_di_ser_1h.iloc[-2]))
+                  and (not pd.isna(minus_di_ser_1h.iloc[-2]))
+                  and (plus_di_1h > 24.0)
+                  and (plus_di_ser_1h.iloc[-2] <= minus_di_ser_1h.iloc[-2])
+                  and (plus_di_1h > minus_di_1h)
+              )
+
+              mfi_50_veya_kesis = (
+                  (len(mfi_ser_1h) >= 2)
+                  and (not pd.isna(mfi_1h))
+                  and (not pd.isna(mfi_ser_1h.iloc[-2]))
+                  and (
+                      (mfi_1h >= 50.0)
+                      or ((mfi_ser_1h.iloc[-2] < 50.0) and (mfi_1h >= 50.0))
+                  )
+              )
+
+              hma20_1h_sarti = (
+                  (not hma20_1h.empty)
+                  and (len(hma20_1h) >= 2)
+                  and (not pd.isna(hma20_1h_curr))
+                  and (not pd.isna(hma20_1h.iloc[-2]))
+                  and (
+                      (close_curr_1h >= hma20_1h_curr)
+                      or ((close_1h.iloc[-2] <= hma20_1h.iloc[-2]) and (close_curr_1h > hma20_1h_curr))
+                  )
+              )
+
+              if di_plus_gt_24 and mfi_50_veya_kesis and hma20_1h_sarti:
+                if kayit_guncelle("super_5_bb_cross"):
+                  tetiklenen_str.append("SÜPER 5 CROSS (Marj Teyitli)")
+                  toplam_puan += 45.0
+            except Exception:
+              pass
+            # =========================================================================
+
         df_15m = extract_ticker_df(df_15m_all, clean_ticker, chunk)
         if not df_15m.empty and len(df_15m) >= 40:
           if isinstance(df_15m.columns, pd.MultiIndex):
@@ -778,115 +823,6 @@ def run_scanner():
             if guncel_fiyat == 0.0:
               guncel_fiyat = df_5m_work["Close"].iloc[-1]
 
-        # =========================================================================
-        # 🎯 SÜPER 5 CROSS (5 Dakikalık Veri Üzerinde - Marj Kırılımlı Güncel Sürüm)
-        # =========================================================================
-        if not df_5m.empty and len(df_5m) >= 40 and not df_1h.empty:
-          if isinstance(df_5m.columns, pd.MultiIndex):
-            df_5m.columns = df_5m.columns.get_level_values(0)
-
-          # Saatlik yapısı: Hull 20 fiyatın altında olacak (close_1h > hma20_1h)
-          close_1h_s = df_1h["Close"]
-          hma20_1h_s = calculate_hma(close_1h_s, 20)
-          is_hourly_hma20_ok = (not hma20_1h_s.empty) and (close_1h_s.iloc[-1] > hma20_1h_s.iloc[-1])
-
-          if is_hourly_hma20_ok:
-            close_5m_s = df_5m["Close"]
-            high_5m_s = df_5m["High"]
-            low_5m_s = df_5m["Low"]
-            volume_5m_s = df_5m["Volume"]
-
-            if not close_5m_s.isna().iloc[-1] and not volume_5m_s.isna().iloc[-1]:
-              if guncel_fiyat == 0.0:
-                guncel_fiyat = close_5m_s.iloc[-1]
-
-              # 5 dk'lıkta MFI > 60 ve +DI > 25
-              mfi_ser_5m_s = calculate_mfi(high_5m_s, low_5m_s, close_5m_s, volume_5m_s, 14)
-              mfi_val_5m = mfi_ser_5m_s.iloc[-1]
-              is_mfi_60_ok = mfi_val_5m > 60.0
-
-              up_m_5m = high_5m_s.diff()
-              down_m_5m = -low_5m_s.diff()
-              p_dm_5m = up_m_5m.where((up_m_5m > down_m_5m) & (up_m_5m > 0), 0)
-              tr_5m_f = pd.concat([high_5m_s - low_5m_s, (high_5m_s - close_5m_s.shift()).abs(), (low_5m_s - close_5m_s.shift()).abs()], axis=1).max(axis=1)
-              p_di_ser_5m = 100 * (p_dm_5m.rolling(14).sum() / (tr_5m_f.rolling(14).sum() + 1e-10))
-              plus_di_val_5m = p_di_ser_5m.iloc[-1]
-              is_plus_di_25_ok = plus_di_val_5m > 25.0
-
-              # 👑 YENİ EKLENEN KURAL: 36 Barlık Üst Marj Üstünde Ardışık 3 Bar Kapanışı
-              def check_5m_ust_marj_3_bar(df_sub, lookback_bars=36, threshold_multiplier=0.80):
-                  try:
-                      if len(df_sub) < lookback_bars + 3:
-                          return False
-                      h_arr = df_sub["High"].values
-                      l_arr = df_sub["Low"].values
-                      c_arr = df_sub["Close"].values
-                      
-                      r_high = np.max(h_arr[-lookback_bars:])
-                      r_low = np.min(l_arr[-lookback_bars:])
-                      m_range = r_high - r_low
-                      if m_range == 0:
-                          return False
-                      
-                      upper_thresh = r_low + (m_range * threshold_multiplier)
-                      son_3_c = c_arr[-3:]
-                      return all(c > upper_thresh for c in son_3_c)
-                  except:
-                      return False
-
-              is_36bar_marj_breakout = check_5m_ust_marj_3_bar(df_5m, lookback_bars=36, threshold_multiplier=0.80)
-
-              if is_mfi_60_ok and is_plus_di_25_ok and is_36bar_marj_breakout:
-                # Daralan bulut ve Hull 9 - Span A kesişimi / üstünde olma
-                tenkan_9_5m = (high_5m_s.rolling(9).max() + low_5m_s.rolling(9).min()) / 2
-                kijun_26_5m = (high_5m_s.rolling(26).max() + low_5m_s.rolling(26).min()) / 2
-                senkou_span_a_5m = (tenkan_9_5m + kijun_26_5m) / 2
-                span_b_5m = (high_5m_s.rolling(52).max() + low_5m_s.rolling(52).min()) / 2
-
-                bulut_kalinligi_5m = (senkou_span_a_5m - span_b_5m).abs()
-                daralan_bulut_5m = bulut_kalinligi_5m.iloc[-1] < bulut_kalinligi_5m.rolling(20).mean().iloc[-1]
-
-                hma9_5m = calculate_hma(close_5m_s, 9)
-                hull_span_trigger_5m = False
-                if not hma9_5m.empty and len(hma9_5m) >= 3 and len(senkou_span_a_5m) >= 3:
-                  for offset in [-2, -1, 0]:
-                    idx = len(hma9_5m) + offset
-                    if idx >= 1 and idx < len(hma9_5m):
-                      crossover = (hma9_5m.iloc[idx - 1] <= senkou_span_a_5m.iloc[idx - 1]) and (hma9_5m.iloc[idx] > senkou_span_a_5m.iloc[idx])
-                      above = (hma9_5m.iloc[idx] >= senkou_span_a_5m.iloc[idx])
-                      if crossover or above:
-                        hull_span_trigger_5m = True
-                        break
-
-                daralan_bulut_sarti_5m = daralan_bulut_5m and hull_span_trigger_5m
-
-                # VEYA daralan bolinger orta bant üstünde veya kesecek
-                sma20_5m_sc = close_5m_s.rolling(20).mean()
-                std20_5m = close_5m_s.rolling(20).std()
-                upper_bb_5m = sma20_5m_sc + (std20_5m * 2)
-                lower_bb_5m = sma20_5m_sc - (std20_5m * 2)
-                band_width_5m = (upper_bb_5m - lower_bb_5m) / (sma20_5m_sc + 1e-10)
-                daralan_bb_5m = band_width_5m.iloc[-1] < band_width_5m.rolling(20).mean().iloc[-1]
-
-                bb_mid_trigger_5m = False
-                if not sma20_5m_sc.empty and len(sma20_5m_sc) >= 3:
-                  for offset in [-2, -1, 0]:
-                    idx = len(sma20_5m_sc) + offset
-                    if idx >= 1 and idx < len(sma20_5m_sc):
-                      crossover = (close_5m_s.iloc[idx - 1] <= sma20_5m_sc.iloc[idx - 1]) and (close_5m_s.iloc[idx] > sma20_5m_sc.iloc[idx])
-                      above = (close_5m_s.iloc[idx] >= sma20_5m_sc.iloc[idx])
-                      if crossover or above:
-                        bb_mid_trigger_5m = True
-                        break
-
-                daralan_bolinger_sarti_5m = daralan_bb_5m and bb_mid_trigger_5m
-
-                if daralan_bulut_sarti_5m or daralan_bolinger_sarti_5m:
-                  if kayit_guncelle("super_5_bb_cross"):
-                    tetiklenen_str.append("SÜPER 5 CROSS (Marj Teyitli)")
-                    toplam_puan += 45.0
-        # =========================================================================
-
         if tetiklenen_str:
           if toplam_puan == 0:
             toplam_puan = 25.0
@@ -966,7 +902,7 @@ def run_scanner():
         for strat in item['stratejiler']:
           strat_upper = strat.upper()
           if "SÜPER 5 CROSS" in strat_upper:
-            mesaj_satirlari.append(f"• 🎯🎯 {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
+            mesaj_satirlari.append(f"• 🎯🎯 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
           elif "KARTAL 15DK" in strat_upper:
             mesaj_satirlari.append(f"• 🦅⚡ {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "KARTAL DALGASI" in strat_upper:
