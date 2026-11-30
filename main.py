@@ -637,28 +637,30 @@ def run_scanner():
             # =========================================================================
 
             # =========================================================================
-            # 🎯 SÜPER 5 CROSS (1 Saatlik Güncel Yapı: +DI > 24 ve -DI Keser, MFI >= 50 / Keser, HMA 20 Altında / Keser)
+            # 🎯 SÜPER 5 CROSS (1 Saatlik: +DI > 20 ve -DI Keser/Üstünde, MFI > 69 / 69 Keser, HMA 20 Altında / Keser)
             # =========================================================================
             try:
-              di_plus_gt_24 = (
+              di_plus_gt_20_ve_ustunde = (
                   (not pd.isna(plus_di_1h))
                   and (not pd.isna(minus_di_1h))
                   and (len(plus_di_ser_1h) >= 2)
                   and (len(minus_di_ser_1h) >= 2)
                   and (not pd.isna(plus_di_ser_1h.iloc[-2]))
                   and (not pd.isna(minus_di_ser_1h.iloc[-2]))
-                  and (plus_di_1h > 24.0)
-                  and (plus_di_ser_1h.iloc[-2] <= minus_di_ser_1h.iloc[-2])
-                  and (plus_di_1h > minus_di_1h)
+                  and (plus_di_1h > 20.0)
+                  and (
+                      ((plus_di_ser_1h.iloc[-2] <= minus_di_ser_1h.iloc[-2]) and (plus_di_1h > minus_di_1h))
+                      or (plus_di_1h > minus_di_1h)
+                  )
               )
 
-              mfi_50_veya_kesis = (
+              mfi_69_veya_kesis = (
                   (len(mfi_ser_1h) >= 2)
                   and (not pd.isna(mfi_1h))
                   and (not pd.isna(mfi_ser_1h.iloc[-2]))
                   and (
-                      (mfi_1h >= 50.0)
-                      or ((mfi_ser_1h.iloc[-2] < 50.0) and (mfi_1h >= 50.0))
+                      (mfi_1h > 69.0)
+                      or ((mfi_ser_1h.iloc[-2] <= 69.0) and (mfi_1h > 69.0))
                   )
               )
 
@@ -673,10 +675,95 @@ def run_scanner():
                   )
               )
 
-              if di_plus_gt_24 and mfi_50_veya_kesis and hma20_1h_sarti:
+              if di_plus_gt_20_ve_ustunde and mfi_69_veya_kesis and hma20_1h_sarti:
                 if kayit_guncelle("super_5_bb_cross"):
                   tetiklenen_str.append("SÜPER 5 CROSS (Marj Teyitli)")
                   toplam_puan += 45.0
+            except Exception:
+              pass
+            # =========================================================================
+
+            # =========================================================================
+            # 🧪 ÖZEL DENEY (1 Saatlik: 1 Saat Yakala + SÜPER 5 CROSS + 22 Bar Zirve/Orta/MA Kırılımı)
+            # =========================================================================
+            try:
+              ozel_hma20_ok = (
+                  (not hma20_1h.empty)
+                  and (len(hma20_1h) >= 2)
+                  and (not pd.isna(hma20_1h_curr))
+                  and (not pd.isna(hma20_1h.iloc[-2]))
+                  and (
+                      (close_curr_1h >= hma20_1h_curr)
+                      or ((close_1h.iloc[-2] <= hma20_1h.iloc[-2]) and (close_curr_1h > hma20_1h_curr))
+                  )
+              )
+
+              ozel_rsi_ok = (not pd.isna(rsi_1h)) and (rsi_1h > 50.0)
+
+              ozel_di_ok = (
+                  (not pd.isna(plus_di_1h))
+                  and (not pd.isna(minus_di_1h))
+                  and (len(plus_di_ser_1h) >= 2)
+                  and (len(minus_di_ser_1h) >= 2)
+                  and (not pd.isna(plus_di_ser_1h.iloc[-2]))
+                  and (not pd.isna(minus_di_ser_1h.iloc[-2]))
+                  and (plus_di_1h > 24.0)
+                  and (plus_di_ser_1h.iloc[-2] <= minus_di_ser_1h.iloc[-2])
+                  and (plus_di_1h > minus_di_1h)
+              )
+
+              ozel_mfi_ok = (
+                  (len(mfi_ser_1h) >= 2)
+                  and (not pd.isna(mfi_1h))
+                  and (not pd.isna(mfi_ser_1h.iloc[-2]))
+                  and (
+                      (mfi_1h >= 50.0)
+                      or ((mfi_ser_1h.iloc[-2] < 50.0) and (mfi_1h >= 50.0))
+                  )
+              )
+
+              hhv22_prev = high_1h.rolling(22).max().shift(1)
+              llv22_curr = low_1h.rolling(22).min()
+              hhv22_curr = high_1h.rolling(22).max()
+              mid22_curr = (hhv22_curr + llv22_curr) / 2.0
+
+              ozel_hhv22_cross = (
+                  (len(hhv22_prev) >= 2)
+                  and (not pd.isna(hhv22_prev.iloc[-2]))
+                  and (not pd.isna(hhv22_prev.iloc[-1]))
+                  and (close_1h.iloc[-2] <= hhv22_prev.iloc[-2])
+                  and (close_curr_1h > hhv22_prev.iloc[-1])
+              )
+
+              ozel_mid22_ok = (
+                  (len(mid22_curr) >= 2)
+                  and (not pd.isna(mid22_curr.iloc[-2]))
+                  and (not pd.isna(mid22_curr.iloc[-1]))
+                  and (
+                      (close_curr_1h >= mid22_curr.iloc[-1])
+                      or ((close_1h.iloc[-2] <= mid22_curr.iloc[-2]) and (close_curr_1h > mid22_curr.iloc[-1]))
+                  )
+              )
+
+              sma5_1h = close_1h.rolling(5).mean()
+              sma22_1h = close_1h.rolling(22).mean()
+              ozel_ma5_22_cross = (
+                  (len(sma5_1h) >= 2)
+                  and (len(sma22_1h) >= 2)
+                  and (not pd.isna(sma5_1h.iloc[-2]))
+                  and (not pd.isna(sma22_1h.iloc[-2]))
+                  and (not pd.isna(sma5_1h.iloc[-1]))
+                  and (not pd.isna(sma22_1h.iloc[-1]))
+                  and (sma5_1h.iloc[-2] <= sma22_1h.iloc[-2])
+                  and (sma5_1h.iloc[-1] > sma22_1h.iloc[-1])
+              )
+
+              ozel_zirve_yonelis_ok = ozel_hhv22_cross or ozel_mid22_ok or ozel_ma5_22_cross
+
+              if ozel_hma20_ok and ozel_rsi_ok and ozel_di_ok and ozel_mfi_ok and ozel_zirve_yonelis_ok:
+                if kayit_guncelle("ozel_deney"):
+                  tetiklenen_str.append("Özel deney")
+                  toplam_puan += 40.0
             except Exception:
               pass
             # =========================================================================
@@ -903,6 +990,8 @@ def run_scanner():
           strat_upper = strat.upper()
           if "SÜPER 5 CROSS" in strat_upper:
             mesaj_satirlari.append(f"• 🎯🎯 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
+          elif "ÖZEL DENEY" in strat_upper:
+            mesaj_satirlari.append(f"• 🧪✨ {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f} | 1s RSI:{item['rsi_1h']:.1f})")
           elif "KARTAL 15DK" in strat_upper:
             mesaj_satirlari.append(f"• 🦅⚡ {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "KARTAL DALGASI" in strat_upper:
