@@ -914,13 +914,11 @@ def run_scanner():
             
         mesaj_satirlari.append("----------------------------------------")
 
-      final_mesaj = "
-".join(mesaj_satirlari)
+      final_mesaj = "\n".join(mesaj_satirlari)
       send_ntfy(final_mesaj, "BIST Sinyal Raporu")
       time.sleep(0.4)
 
-  print("
-Tüm Hisseler tarandı ve süreç tamamlandı.")
+  print("\nTüm Hisseler tarandı ve süreç tamamlandı.")
 
 
 if __name__ == "__main__":
