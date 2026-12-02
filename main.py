@@ -680,91 +680,6 @@ def run_scanner():
               pass
             # =========================================================================
 
-            # =========================================================================
-            # 🧪 ÖZEL DENEY (1 Saatlik: 1 Saat Yakala + SÜPER 5 CROSS + 22 Bar Zirve/Orta/MA Kırılımı)
-            # =========================================================================
-            try:
-              ozel_hma20_ok = (
-                  (not hma20_1h.empty)
-                  and (len(hma20_1h) >= 2)
-                  and (not pd.isna(hma20_1h_curr))
-                  and (not pd.isna(hma20_1h.iloc[-2]))
-                  and (
-                      (close_curr_1h >= hma20_1h_curr)
-                      or ((close_1h.iloc[-2] <= hma20_1h.iloc[-2]) and (close_curr_1h > hma20_1h_curr))
-                  )
-              )
-
-              ozel_rsi_ok = (not pd.isna(rsi_1h)) and (rsi_1h > 50.0)
-
-              ozel_di_ok = (
-                  (not pd.isna(plus_di_1h))
-                  and (not pd.isna(minus_di_1h))
-                  and (len(plus_di_ser_1h) >= 2)
-                  and (len(minus_di_ser_1h) >= 2)
-                  and (not pd.isna(plus_di_ser_1h.iloc[-2]))
-                  and (not pd.isna(minus_di_ser_1h.iloc[-2]))
-                  and (plus_di_1h > 24.0)
-                  and (plus_di_ser_1h.iloc[-2] <= minus_di_ser_1h.iloc[-2])
-                  and (plus_di_1h > minus_di_1h)
-              )
-
-              ozel_mfi_ok = (
-                  (len(mfi_ser_1h) >= 2)
-                  and (not pd.isna(mfi_1h))
-                  and (not pd.isna(mfi_ser_1h.iloc[-2]))
-                  and (
-                      (mfi_1h >= 50.0)
-                      or ((mfi_ser_1h.iloc[-2] < 50.0) and (mfi_1h >= 50.0))
-                  )
-              )
-
-              hhv22_prev = high_1h.rolling(22).max().shift(1)
-              llv22_curr = low_1h.rolling(22).min()
-              hhv22_curr = high_1h.rolling(22).max()
-              mid22_curr = (hhv22_curr + llv22_curr) / 2.0
-
-              ozel_hhv22_cross = (
-                  (len(hhv22_prev) >= 2)
-                  and (not pd.isna(hhv22_prev.iloc[-2]))
-                  and (not pd.isna(hhv22_prev.iloc[-1]))
-                  and (close_1h.iloc[-2] <= hhv22_prev.iloc[-2])
-                  and (close_curr_1h > hhv22_prev.iloc[-1])
-              )
-
-              ozel_mid22_ok = (
-                  (len(mid22_curr) >= 2)
-                  and (not pd.isna(mid22_curr.iloc[-2]))
-                  and (not pd.isna(mid22_curr.iloc[-1]))
-                  and (
-                      (close_curr_1h >= mid22_curr.iloc[-1])
-                      or ((close_1h.iloc[-2] <= mid22_curr.iloc[-2]) and (close_curr_1h > mid22_curr.iloc[-1]))
-                  )
-              )
-
-              sma5_1h = close_1h.rolling(5).mean()
-              sma22_1h = close_1h.rolling(22).mean()
-              ozel_ma5_22_cross = (
-                  (len(sma5_1h) >= 2)
-                  and (len(sma22_1h) >= 2)
-                  and (not pd.isna(sma5_1h.iloc[-2]))
-                  and (not pd.isna(sma22_1h.iloc[-2]))
-                  and (not pd.isna(sma5_1h.iloc[-1]))
-                  and (not pd.isna(sma22_1h.iloc[-1]))
-                  and (sma5_1h.iloc[-2] <= sma22_1h.iloc[-2])
-                  and (sma5_1h.iloc[-1] > sma22_1h.iloc[-1])
-              )
-
-              ozel_zirve_yonelis_ok = ozel_hhv22_cross or ozel_mid22_ok or ozel_ma5_22_cross
-
-              if ozel_hma20_ok and ozel_rsi_ok and ozel_di_ok and ozel_mfi_ok and ozel_zirve_yonelis_ok:
-                if kayit_guncelle("ozel_deney"):
-                  tetiklenen_str.append("Özel deney")
-                  toplam_puan += 40.0
-            except Exception:
-              pass
-            # =========================================================================
-
         df_15m = extract_ticker_df(df_15m_all, clean_ticker, chunk)
         if not df_15m.empty and len(df_15m) >= 40:
           if isinstance(df_15m.columns, pd.MultiIndex):
@@ -802,6 +717,25 @@ def run_scanner():
             tenkan_9 = (high_15m.rolling(9).max() + low_15m.rolling(9).min()) / 2
             kijun_26 = (high_15m.rolling(26).max() + low_15m.rolling(26).min()) / 2
             senkou_span_a = (tenkan_9 + kijun_26) / 2
+
+            # =========================================================================
+            # ⚡ 15DK HMA20 + +DI>30 + MFI>70 + CMF>0 TARAMASI (Eski Özel Deney Yeri)
+            # =========================================================================
+            try:
+                hma20_15m = calculate_hma(close_15m, 20)
+                if (not hma20_15m.empty) and (not pd.isna(hma20_15m.iloc[-1])):
+                    kosul_hma20_15m = close_15m.iloc[-1] > hma20_15m.iloc[-1]
+                    kosul_plus_di_15m = (not pd.isna(plus_di_15m)) and (plus_di_15m > 30.0)
+                    kosul_mfi_15m = (not pd.isna(mfi_15m)) and (mfi_15m > 70.0)
+                    kosul_cmf_15m = (not pd.isna(son_cmf)) and (son_cmf > 0.0)
+
+                    if kosul_hma20_15m and kosul_plus_di_15m and kosul_mfi_15m and kosul_cmf_15m:
+                        if kayit_guncelle("tarama_15dk_hma_di_mfi_cmf"):
+                            tetiklenen_str.append("15dk HMA20+DI+MFI+CMF")
+                            toplam_puan += 40.0
+            except Exception:
+                pass
+            # =========================================================================
 
             # =========================================================================
             # 🌿 ÇEKİRGE KONTROLÜ (Önceki Dosyadaki check_cekirge Yapısı)
@@ -953,8 +887,8 @@ def run_scanner():
           strat_upper = strat.upper()
           if "SÜPER 5 CROSS" in strat_upper:
             mesaj_satirlari.append(f"• 🎯🎯 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
-          elif "ÖZEL DENEY" in strat_upper:
-            mesaj_satirlari.append(f"• 🧪✨ {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f} | 1s RSI:{item['rsi_1h']:.1f})")
+          elif "15DK HMA20" in strat_upper:
+            mesaj_satirlari.append(f"• ⚡📈 {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f} | CMF:{item['cmf']:.2f})")
           elif "KARTAL 15DK" in strat_upper:
             mesaj_satirlari.append(f"• 🦅⚡ {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "KARTAL DALGASI" in strat_upper:
