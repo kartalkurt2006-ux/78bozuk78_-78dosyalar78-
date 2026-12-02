@@ -719,7 +719,7 @@ def run_scanner():
             senkou_span_a = (tenkan_9 + kijun_26) / 2
 
             # =========================================================================
-            # ⚡ 15DK HMA20 + +DI>30 + MFI>70 + CMF>0 TARAMASI (Eski Özel Deney Yeri)
+            # 🧪 ÖZEL DENEY KONTROLÜ (15dk HMA20 + +DI>30 + MFI>70 + CMF>0)
             # =========================================================================
             try:
                 hma20_15m = calculate_hma(close_15m, 20)
@@ -730,8 +730,8 @@ def run_scanner():
                     kosul_cmf_15m = (not pd.isna(son_cmf)) and (son_cmf > 0.0)
 
                     if kosul_hma20_15m and kosul_plus_di_15m and kosul_mfi_15m and kosul_cmf_15m:
-                        if kayit_guncelle("tarama_15dk_hma_di_mfi_cmf"):
-                            tetiklenen_str.append("15dk HMA20+DI+MFI+CMF")
+                        if kayit_guncelle("ozel_deney"):
+                            tetiklenen_str.append("Özel deney")
                             toplam_puan += 40.0
             except Exception:
                 pass
@@ -870,9 +870,12 @@ def run_scanner():
       for item in alt_grup:
         strats_upper = [s.upper() for s in item['stratejiler']]
         has_both_1h = ("1 SAAT YAKALA" in strats_upper) and ("DELİRDİ 1 SAAT" in strats_upper)
+        has_ozel_deney = any("ÖZEL DENEY" in s for s in strats_upper)
         strat_count = len(item['stratejiler'])
 
-        if has_both_1h:
+        if has_ozel_deney and not has_both_1h:
+          prefix = "⚡🧬💥 Hisse:"
+        elif has_both_1h:
           prefix = "👑🚨 DİKKAT: 1S ÇİFTE ALARM 👑🚨"
         elif strat_count >= 3:
           prefix = "🚀🚀🚀 Hisse:"
@@ -880,15 +883,16 @@ def run_scanner():
           prefix = "🚀🚀 Hisse:"
         else:
           prefix = "🚀 Hisse:"
-        
-        mesaj_satirlari.append(f"{prefix} 🟦 {item['temiz_isim']} 🟦 | Fiyat: ₺{item['fiyat']:.2f}")
+
+        ozel_deney_ek = " [Özel deney]" if has_ozel_deney else ""
+        mesaj_satirlari.append(f"{prefix} 🟦 {item['temiz_isim']} 🟦{ozel_deney_ek} | Fiyat: ₺{item['fiyat']:.2f}")
         
         for strat in item['stratejiler']:
           strat_upper = strat.upper()
           if "SÜPER 5 CROSS" in strat_upper:
             mesaj_satirlari.append(f"• 🎯🎯 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
-          elif "15DK HMA20" in strat_upper:
-            mesaj_satirlari.append(f"• ⚡📈 {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f} | CMF:{item['cmf']:.2f})")
+          elif "ÖZEL DENEY" in strat_upper:
+            mesaj_satirlari.append(f"• 🧪✨ {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f} | CMF:{item['cmf']:.2f})")
           elif "KARTAL 15DK" in strat_upper:
             mesaj_satirlari.append(f"• 🦅⚡ {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "KARTAL DALGASI" in strat_upper:
@@ -910,11 +914,13 @@ def run_scanner():
             
         mesaj_satirlari.append("----------------------------------------")
 
-      final_mesaj = "\n".join(mesaj_satirlari)
+      final_mesaj = "
+".join(mesaj_satirlari)
       send_ntfy(final_mesaj, "BIST Sinyal Raporu")
       time.sleep(0.4)
 
-  print("\nTüm Hisseler tarandı ve süreç tamamlandı.")
+  print("
+Tüm Hisseler tarandı ve süreç tamamlandı.")
 
 
 if __name__ == "__main__":
