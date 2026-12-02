@@ -175,7 +175,7 @@ def check_wave_margins(df, lookback=3, threshold_multiplier=0.80):
 
 
 # =========================================================================
-# 🌿 ÇEKİRGE STRATEJİSİ (Önceki Dosyadaki check_cekirge Mantığı)
+# 🌿 ÇEKİRGE STRATEJİSİ (Önceki Dosyadaki check_cekirge Yapısı)
 # =========================================================================
 def scan_cekirge(df_15m, df_1h):
     try:
@@ -605,6 +605,15 @@ def run_scanner():
                 toplam_puan += 35.0
 
             # =========================================================================
+            # 🤪 MANYAK 1 SAAT KONTROLÜ (DELİRDİ 1 Saat Yapısı - RVOL >= 0.6)
+            # =========================================================================
+            if hma20_1h_curr and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 0.6) and wave_breakout_1h:
+              if kayit_guncelle("manyak_1h"):
+                tetiklenen_str.append("MANYAK 1 Saat")
+                toplam_puan += 30.0
+            # =========================================================================
+
+            # =========================================================================
             # 🦁 ASLAN 1 SAAT KONTROLÜ (Güncel Fiyat Üzerinden - +DI>=30, MFI>=60, HMA20)
             # =========================================================================
             try:
@@ -795,43 +804,7 @@ def run_scanner():
             senkou_span_a = (tenkan_9 + kijun_26) / 2
 
             # =========================================================================
-            # 🤪 MANYAK 1 SAAT KONTROLÜ (Güncel 15dk Kırılım + 1s Teyitli Sürüm)
-            # =========================================================================
-            try:
-                wave_breakout_15m, _ = check_wave_margins(df_15m, lookback=3, threshold_multiplier=0.80)
-                bb_mid_15m = close_15m.rolling(20).mean()
-                close_curr_15m = close_15m.iloc[-1]
-
-                cond_15m_manyak = (
-                    wave_breakout_15m
-                    and (rvol_15m >= 1.2)
-                    and (mfi_15m > 60.0)
-                    and (plus_di_15m > 20.0)
-                    and (plus_di_15m > minus_di_15m)
-                    and (not pd.isna(bb_mid_15m.iloc[-1]))
-                    and (close_curr_15m > bb_mid_15m.iloc[-1])
-                )
-
-                cond_1h_manyak = (
-                    (not df_1h.empty)
-                    and bool(hma20_1h_curr)
-                    and (not pd.isna(close_curr_1h))
-                    and (not pd.isna(hma20_1h_curr))
-                    and (close_curr_1h > hma20_1h_curr)
-                    and (rsi_1h > 50.0)
-                    and (plus_di_1h > 24.0)
-                )
-
-                if cond_15m_manyak and cond_1h_manyak:
-                    if kayit_guncelle("manyak_1h"):
-                        tetiklenen_str.append("MANYAK 1 Saat")
-                        toplam_puan += 30.0
-            except Exception:
-                pass
-            # =========================================================================
-
-            # =========================================================================
-            # 🌿 ÇEKİRGE KONTROLÜ (Önceki Dosyadaki check_cekirge Mantığı)
+            # 🌿 ÇEKİRGE KONTROLÜ (Önceki Dosyadaki check_cekirge Yapısı)
             # =========================================================================
             if not df_1h.empty:
                 if scan_cekirge(df_15m, df_1h):
