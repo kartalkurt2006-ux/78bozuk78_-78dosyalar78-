@@ -622,7 +622,7 @@ def run_scanner():
                 hma20_yeni_kesis = (close_1h.iloc[-2] <= hma20_1h.iloc[-2]) and (close_curr_1h > hma20_1h_curr)
                 aslan_hma20_ok = hma20_fiyatin_altinda or hma20_yeni_kesis
 
-                aslan_di_ok = (not pd.isna(plus_di_1h)) and (plus_di_1h >= 30.0)
+                aslan_di_ok = (not pd.isna(plus_di_1h)) and (plus_di_1h >= 35.0)
                 aslan_mfi_ok = (not pd.isna(mfi_1h)) and (mfi_1h >= 60.0)
 
                 if aslan_di_ok and aslan_mfi_ok and aslan_hma20_ok:
