@@ -466,42 +466,7 @@ def scan_cekirge(ind_15m, ind_1h):
 
 
 # =========================================================================
-# 🦅 KARTAL 15dk MOTORU
-# =========================================================================
-def scan_kartal_15dk(ind_15m, ind_1h):
-  try:
-    if ind_15m is None or ind_1h is None:
-      return False
-
-    if ind_1h["hma20"].empty or pd.isna(ind_1h["hma20_curr"]) or ind_1h["close_curr"] <= ind_1h["hma20_curr"]:
-      return False
-
-    plus_di_ser_1h = ind_1h["plus_di_ser"]
-    minus_di_ser_1h = ind_1h["minus_di_ser"]
-    plus_di_1h = ind_1h["plus_di"]
-    minus_di_1h = ind_1h["minus_di"]
-
-    di_plus_value_check = plus_di_1h > 25.0
-    di_crossover = (plus_di_ser_1h.iloc[-2] <= minus_di_ser_1h.iloc[-2]) and (plus_di_1h > minus_di_1h)
-    di_above = plus_di_1h > minus_di_1h
-
-    if not (di_plus_value_check and (di_crossover or di_above)):
-      return False
-
-    if not ind_15m["wave_triggered"]:
-      return False
-
-    rvol_check = ind_15m["rvol"] >= 0.6
-    mfi_check = (ind_15m["mfi_ser"].iloc[-12:] >= 70.0).any()
-
-    return rvol_check and (ind_15m["wave_efficiency"] > 0.35) and mfi_check
-  except Exception as e:
-    print(f"  [Hata] scan_kartal_15dk: {e}")
-    return False
-
-
-# =========================================================================
-# 🦅 KARTAL DALGASI (15DK - SON 12 BAR MFI 70+ İŞTAHLI MODÜL)
+# 🦅 KARTAL DALGASI (15DK - 1S DI/HMA20 YAPILI + SON 12 BAR MFI 70+ MODÜL)
 # =========================================================================
 def scan_kartal_dalgasi(ind_15m, ind_1h):
   try:
@@ -511,14 +476,26 @@ def scan_kartal_dalgasi(ind_15m, ind_1h):
     if ind_1h["hma20"].empty or pd.isna(ind_1h["hma20_curr"]) or ind_1h["close_curr"] <= ind_1h["hma20_curr"]:
       return False
 
-    if not ind_15m["wave_triggered"]:
+    plus_di_ser_1h = ind_1h["plus_di_ser"]
+    minus_di_ser_1h = ind_1h["minus_di_ser"]
+    plus_di_1h = float(ind_1h["plus_di"])
+    minus_di_1h = float(ind_1h["minus_di"])
+
+    di_plus_value_check = plus_di_1h > 25.0
+    di_crossover = bool((plus_di_ser_1h.iloc[-2] <= minus_di_ser_1h.iloc[-2]) and (plus_di_1h > minus_di_1h))
+    di_above = bool(plus_di_1h > minus_di_1h)
+
+    if not (di_plus_value_check and (di_crossover or di_above)):
       return False
 
-    rvol_check = ind_15m["rvol"] >= 0.6
-    efficiency_check = ind_15m["wave_efficiency"] > 0.35
-    mfi_spike_check = (ind_15m["mfi_ser"].iloc[-12:] >= 70.0).any()
+    if not bool(ind_15m["wave_triggered"]):
+      return False
 
-    return rvol_check and efficiency_check and mfi_spike_check
+    rvol_check = bool(ind_15m["rvol"] >= 0.6)
+    efficiency_check = bool(ind_15m["wave_efficiency"] > 0.35)
+    mfi_spike_check = bool((ind_15m["mfi_ser"].iloc[-12:] >= 70.0).any())
+
+    return bool(rvol_check and efficiency_check and mfi_spike_check)
   except Exception as e:
     print(f"  [Hata] scan_kartal_dalgasi: {e}")
     return False
@@ -799,13 +776,6 @@ def run_scanner(provider=None):
                 tetiklenen_str.append("ÇEKİRGE")
                 toplam_puan += 45.0
 
-          # 🦅 KARTAL 15DK KONTROLÜ
-          if ind_1h is not None:
-            if scan_kartal_15dk(ind_15m, ind_1h):
-              if kayit_guncelle("kartal_15dk"):
-                tetiklenen_str.append("KARTAL 15dk")
-                toplam_puan += 45.0
-
           # 🦅 KARTAL DALGASI KONTROLÜ
           if ind_1h is not None:
             if scan_kartal_dalgasi(ind_15m, ind_1h):
@@ -864,13 +834,10 @@ def run_scanner(provider=None):
 
           strats_upper_chk = [s.upper() for s in tetiklenen_str]
           has_both_1h_chk = ("1 SAAT YAKALA" in strats_upper_chk) and ("DELİRDİ 1 SAAT" in strats_upper_chk)
-          has_kartal15_chk = "KARTAL 15DK" in strats_upper_chk
           strat_count_chk = len(tetiklenen_str)
 
           if has_both_1h_chk:
             ozel_oncelik = 4
-          elif has_kartal15_chk:
-            ozel_oncelik = 2
           elif strat_count_chk >= 2:
             ozel_oncelik = 2
           else:
@@ -938,8 +905,6 @@ def run_scanner(provider=None):
             mesaj_satirlari.append(f"• 🎯🎯 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
           elif "ÖZEL DENEY" in strat_upper:
             mesaj_satirlari.append(f"• 🧪✨ {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f} | CMF:{item['cmf']:.2f})")
-          elif "KARTAL 15DK" in strat_upper:
-            mesaj_satirlari.append(f"• 🦅⚡ {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "KARTAL DALGASI" in strat_upper:
             mesaj_satirlari.append(f"• 🦅📊 {strat} (MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "ÇEKİRGE" in strat_upper:
