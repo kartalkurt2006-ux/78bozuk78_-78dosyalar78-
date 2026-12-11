@@ -713,8 +713,8 @@ def run_scanner(provider=None):
               tetiklenen_str.append("Saatlik dalga")
               toplam_puan += 35.0
 
-          # 🤪 MANYAK 1 SAAT KONTROLÜ (DELİRDİ 1 Saat Yapısı - RVOL >= 0.6)
-          if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 0.6) and wave_breakout_1h:
+          # 🤪 MANYAK 1 SAAT KONTROLÜ (DELİRDİ 1 Saat Yapısı - RVOL >= 0.6 - 26 Bar Marj)
+          if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 0.6) and wave_breakout_26_1h:
             if kayit_guncelle("manyak_1h"):
               tetiklenen_str.append("MANYAK 1 Saat")
               toplam_puan += 30.0
