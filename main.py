@@ -267,7 +267,7 @@ def check_wave_margins(df, lookback=3, threshold_multiplier=0.80):
 
 
 def check_26bar_wave_breakout(df, lookback=3, threshold_multiplier=0.80):
-  """DELİRDİ 1 Saat yapısının 26 bar marj kırılımı (Saatlik dalga yeni taraması için)."""
+  """26 bar marj kırılımı (Saatlik dalga 26 barlık yapısı için)."""
   try:
     close = df["Close"].values
     high = df["High"].values
@@ -707,11 +707,11 @@ def run_scanner(provider=None):
               tetiklenen_str.append("DELİRDİ 1 Saat")
               toplam_puan += 35.0
 
-          # 🌊 SAATLİK DALGA (DELİRDİ 1 Saat Yapısının 26 Bar Marj Uyarlaması)
-          if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 2.0) and wave_breakout_26_1h:
+          # 🌊 SAATLİK DALGA (1 Saat Yakala Yapısı + 26 Bar Marj Kırılımı)
+          if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rsi_1h > 50) and (plus_di_1h > 25) and wave_breakout_26_1h:
             if kayit_guncelle("saatlik_dalga"):
               tetiklenen_str.append("Saatlik dalga")
-              toplam_puan += 35.0
+              toplam_puan += 25.0
 
           # 🤪 MANYAK 1 SAAT KONTROLÜ (DELİRDİ 1 Saat Yapısı - RVOL >= 0.6 - 26 Bar Marj)
           if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 0.6) and wave_breakout_26_1h:
@@ -964,7 +964,7 @@ def run_scanner(provider=None):
           elif "ASLAN 1 SAAT" in strat_upper:
             mesaj_satirlari.append(f"• 🦁🦁🦁 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
           elif "SAATLİK DALGA" in strat_upper:
-            mesaj_satirlari.append(f"• 🌊🌊🌊 {strat} (1s RVOL:{item['rvol_1h']:.2f} | 1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f})")
+            mesaj_satirlari.append(f"• 🌊🌊🌊 {strat} (1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f})")
           else:
             mesaj_satirlari.append(f"• 🟣 {strat}")
 
