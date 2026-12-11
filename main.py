@@ -266,6 +266,41 @@ def check_wave_margins(df, lookback=3, threshold_multiplier=0.80):
     return False, 50.0
 
 
+def check_26bar_wave_breakout(df, lookback=3, threshold_multiplier=0.80):
+  """DELİRDİ 1 Saat yapısının 26 bar marj kırılımı (Saatlik dalga yeni taraması için)."""
+  try:
+    close = df["Close"].values
+    high = df["High"].values
+    low = df["Low"].values
+
+    bars = 26
+    if len(close) < bars + 1 or np.isnan(close[-1]):
+      return False
+
+    recent_high = np.max(high[-bars:])
+    recent_low = np.min(low[-bars:])
+    margin_range = recent_high - recent_low
+
+    if margin_range == 0:
+      return False
+
+    upper_margin_threshold = recent_low + (margin_range * threshold_multiplier)
+
+    triggered = False
+    for i in range(-lookback, 0):
+      if i - 1 < -len(close):
+        continue
+      prev_p = close[i - 1]
+      curr_p = close[i]
+      if prev_p <= upper_margin_threshold and curr_p > upper_margin_threshold:
+        triggered = True
+        break
+
+    return triggered
+  except Exception:
+    return False
+
+
 def build_1h_indicators(df_1h):
   """1 saatlik zaman dilimi indikatörlerini tek seferde hesaplar (15m ile karışmaz)."""
   close_1h = df_1h["Close"]
@@ -300,6 +335,7 @@ def build_1h_indicators(df_1h):
 
   rvol_1h = (volume_1h / volume_1h.rolling(20).mean()).iloc[-1]
   wave_breakout_1h, konum_1h = check_wave_margins(df_1h, lookback=3, threshold_multiplier=0.80)
+  wave_breakout_26_1h = check_26bar_wave_breakout(df_1h, lookback=3, threshold_multiplier=0.80)
 
   hma20_1h = calculate_hma(close_1h, 20)
   hma20_1h_curr = hma20_1h.iloc[-1] if not hma20_1h.empty else np.nan
@@ -326,6 +362,7 @@ def build_1h_indicators(df_1h):
       "minus_di": minus_di_1h,
       "rvol": rvol_1h,
       "wave_breakout": wave_breakout_1h,
+      "wave_breakout_26": wave_breakout_26_1h,
       "konum": konum_1h,
       "hma20": hma20_1h,
       "hma20_curr": hma20_1h_curr,
@@ -653,6 +690,7 @@ def run_scanner(provider=None):
           minus_di_ser_1h = ind_1h["minus_di_ser"]
           rvol_1h = ind_1h["rvol"]
           wave_breakout_1h = ind_1h["wave_breakout"]
+          wave_breakout_26_1h = ind_1h["wave_breakout_26"]
           hma20_1h = ind_1h["hma20"]
           hma20_1h_curr = ind_1h["hma20_curr"]
           close_1h = ind_1h["close"]
@@ -667,6 +705,12 @@ def run_scanner(provider=None):
           if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 2.0) and wave_breakout_1h:
             if kayit_guncelle("deli_gitan_1h"):
               tetiklenen_str.append("DELİRDİ 1 Saat")
+              toplam_puan += 35.0
+
+          # 🌊 SAATLİK DALGA (DELİRDİ 1 Saat Yapısının 26 Bar Marj Uyarlaması)
+          if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 2.0) and wave_breakout_26_1h:
+            if kayit_guncelle("saatlik_dalga"):
+              tetiklenen_str.append("Saatlik dalga")
               toplam_puan += 35.0
 
           # 🤪 MANYAK 1 SAAT KONTROLÜ (DELİRDİ 1 Saat Yapısı - RVOL >= 0.6)
@@ -919,6 +963,8 @@ def run_scanner(provider=None):
             mesaj_satirlari.append(f"• ⚫⚫⚫ {strat} (1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f})")
           elif "ASLAN 1 SAAT" in strat_upper:
             mesaj_satirlari.append(f"• 🦁🦁🦁 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
+          elif "SAATLİK DALGA" in strat_upper:
+            mesaj_satirlari.append(f"• 🌊🌊🌊 {strat} (1s RVOL:{item['rvol_1h']:.2f} | 1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f})")
           else:
             mesaj_satirlari.append(f"• 🟣 {strat}")
 
