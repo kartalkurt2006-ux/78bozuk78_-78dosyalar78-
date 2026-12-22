@@ -864,9 +864,9 @@ def run_scanner(provider=None):
         for strat in item["stratejiler"]:
           strat_upper = strat.upper()
           if "YAKALA 15" in strat_upper:
-            mesaj_satirlari.append(f"• 🧪✨🦅 {strat} (15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
+            mesaj_satirlari.append(f"• 🪤🪤🪤 {strat} (15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
           elif "DELİRDİ 15" in strat_upper:
-            mesaj_satirlari.append(f"• 🤪🤪🤪 {strat} (15d RVOL:{item['rvol_15m']:.2f} | 15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
+            mesaj_satirlari.append(f"• 🤯🤯🤯 {strat} (15d RVOL:{item['rvol_15m']:.2f} | 15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
           elif "ÇEKİRGE" in strat_upper:
             mesaj_satirlari.append(f"• 🌿🚀🐕 {strat} (MFI:{item['mfi_15m']:.1f} | RVOL:{item['rvol_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "TEHLİKELİ HİBRİT" in strat_upper:
