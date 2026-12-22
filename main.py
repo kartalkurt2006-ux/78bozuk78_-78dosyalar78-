@@ -689,10 +689,8 @@ def run_scanner(provider=None):
 
           bar_high_15m = float(ind_15m["high"].iloc[-1])
           bar_low_15m = float(ind_15m["low"].iloc[-1])
-          bar_vol_15m = float(ind_15m["volume"].iloc[-1])
           bar_range_15m = max(bar_high_15m - bar_low_15m, 1e-10)
           pos_in_bar_15m = (float(close_curr_15m) - bar_low_15m) / bar_range_15m
-          tl_vol_15m = float(close_curr_15m) * bar_vol_15m
 
           # yakala 15 (iyileştirilmiş 15m versiyon)
           hma20_15m_egim = (
@@ -719,26 +717,11 @@ def run_scanner(provider=None):
               tetiklenen_str.append("yakala 15")
               toplam_puan += 20.0
 
-          # delirdi 15 (iyileştirilmiş 15m versiyon)
-          prev_close_15m = float(ind_15m["close"].iloc[-2])
-          prev_high_15m = float(ind_15m["high"].iloc[-2])
-          prev_low_15m = float(ind_15m["low"].iloc[-2])
-          prev_bar_red_15m = (
-              prev_close_15m < prev_high_15m * 0.995
-              and (prev_high_15m - prev_close_15m) > (prev_close_15m - prev_low_15m)
-          )
-          if (
-              (not pd.isna(hma20_15m_curr))
-              and (close_curr_15m > hma20_15m_curr)
-              and (rvol_15m >= 2.0)
-              and wave_triggered_15m
-              and (tl_vol_15m >= 5_000_000.0)
-              and (pd.isna(rsi_15m) or rsi_15m < 82.0)
-              and (not prev_bar_red_15m)
-          ):
+          # delirdi 15 dk (DELİRDİ 1 Saat birebir 15m uyarlaması)
+          if (not pd.isna(hma20_15m_curr)) and (close_curr_15m > hma20_15m_curr) and (rvol_15m >= 2.0) and wave_triggered_15m:
             if kayit_guncelle("deli_gitan_15m"):
-              tetiklenen_str.append("delirdi 15")
-              toplam_puan += 30.0
+              tetiklenen_str.append("delirdi 15 dk")
+              toplam_puan += 35.0
 
           # 🌿 ÇEKİRGE KONTROLÜ
           if ind_1h is not None:
@@ -864,9 +847,9 @@ def run_scanner(provider=None):
         for strat in item["stratejiler"]:
           strat_upper = strat.upper()
           if "YAKALA 15" in strat_upper:
-            mesaj_satirlari.append(f"• 🪤🪤🪤 {strat} (15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
-          elif "DELİRDİ 15" in strat_upper:
-            mesaj_satirlari.append(f"• 🤯🤯🤯 {strat} (15d RVOL:{item['rvol_15m']:.2f} | 15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
+            mesaj_satirlari.append(f"• 🩷🩷🩷 {strat} (15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
+          elif "DELİRDİ 15 DK" in strat_upper:
+            mesaj_satirlari.append(f"• ⚡⚡⚡ {strat} (15d RVOL:{item['rvol_15m']:.2f} | 15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
           elif "ÇEKİRGE" in strat_upper:
             mesaj_satirlari.append(f"• 🌿🚀🐕 {strat} (MFI:{item['mfi_15m']:.1f} | RVOL:{item['rvol_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "TEHLİKELİ HİBRİT" in strat_upper:
