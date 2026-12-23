@@ -652,7 +652,6 @@ def run_scanner(provider=None):
       ind_1h = None
       ind_15m = None
       mum_1h_etiket = ""
-      mum_15m_etiket = ""
 
       try:
         def kayit_guncelle(kural_adi):
@@ -723,9 +722,16 @@ def run_scanner(provider=None):
           except Exception as e:
             print(f"  [Hata] Aslan 1h ({clean_ticker}): {e}")
 
-          # 🕯️🕯️🕯️ MUM ÜÇLÜ 1S (Ayrı 1h mum formasyonu taraması)
+          # 🕯️🕯️🕯️ MUM ÜÇLÜ 1S (Ayrı 1h mum + HMA20 üstü + +DI>20)
           mum_1h_ok, mum_1h_etiket = scan_mum_uclu(ind_1h)
-          if mum_1h_ok and kayit_guncelle("mum_uclu_1h"):
+          if (
+              mum_1h_ok
+              and (not pd.isna(hma20_1h_curr))
+              and (close_curr_1h > hma20_1h_curr)
+              and (not pd.isna(plus_di_1h))
+              and (plus_di_1h > 20.0)
+              and kayit_guncelle("mum_uclu_1h")
+          ):
             tetiklenen_str.append("Mum Üçlü 1S")
             toplam_puan += 25.0
 
@@ -785,19 +791,6 @@ def run_scanner(provider=None):
             if kayit_guncelle("deli_gitan_15m"):
               tetiklenen_str.append("delirdi 15 dk")
               toplam_puan += 35.0
-
-          # 🔥🕯️🔥 MUM ÜÇLÜ 15D (Ayrı 15m mum + +DI>30 + MFI>60)
-          mum_15m_ok, mum_15m_etiket = scan_mum_uclu(ind_15m)
-          if (
-              mum_15m_ok
-              and (not pd.isna(plus_di_15m))
-              and (plus_di_15m > 30.0)
-              and (not pd.isna(mfi_15m))
-              and (mfi_15m > 60.0)
-              and kayit_guncelle("mum_uclu_15m")
-          ):
-            tetiklenen_str.append("Mum Üçlü 15D")
-            toplam_puan += 25.0
 
           # 🌿 ÇEKİRGE KONTROLÜ
           if ind_1h is not None:
@@ -882,7 +875,6 @@ def run_scanner(provider=None):
               "konum_15m": ind_15m["konum"] if ind_15m else 50.0,
               "mfi_15m": ind_15m["mfi"] if ind_15m else 50.0,
               "plus_di_15m": ind_15m["plus_di"] if ind_15m else 0.0,
-              "mum_15m_etiket": mum_15m_etiket,
               "roc": 0.0,
               "cmf": ind_15m["cmf"] if ind_15m else 0.0,
               "rvol_15m": ind_15m["rvol"] if ind_15m else 1.0,
@@ -928,10 +920,8 @@ def run_scanner(provider=None):
             mesaj_satirlari.append(f"• 🪤🪤🪤 {strat} (15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
           elif "DELİRDİ 15 DK" in strat_upper:
             mesaj_satirlari.append(f"• ⚡⚡⚡ {strat} (15d RVOL:{item['rvol_15m']:.2f} | 15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
-          elif "MUM ÜÇLÜ 15D" in strat_upper:
-            mesaj_satirlari.append(f"• 🔥🕯️🔥 {strat} ({item['mum_15m_etiket']} | MFI:{item['mfi_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "MUM ÜÇLÜ 1S" in strat_upper:
-            mesaj_satirlari.append(f"• 🕯️🕯️🕯️ {strat} ({item['mum_1h_etiket']} | 1s RSI:{item['rsi_1h']:.1f})")
+            mesaj_satirlari.append(f"• 🕯️🕯️🕯️ {strat} ({item['mum_1h_etiket']} | 1s RSI:{item['rsi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
           elif "ÇEKİRGE" in strat_upper:
             mesaj_satirlari.append(f"• 🌿🚀🐕 {strat} (MFI:{item['mfi_15m']:.1f} | RVOL:{item['rvol_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "TEHLİKELİ HİBRİT" in strat_upper:
