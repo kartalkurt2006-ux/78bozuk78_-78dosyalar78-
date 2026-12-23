@@ -274,60 +274,8 @@ def check_wave_margins(df, lookback=3, threshold_multiplier=0.80):
     return False, 50.0
 
 
-def scan_mum_uclu(ind):
-  """Yutan Boğa + Sabah Yıldızı + Boğa Harami mum formasyonlarını kontrol eder."""
-  try:
-    if ind is None:
-      return False, ""
-    open_ser = ind.get("open")
-    close_ser = ind.get("close")
-    if open_ser is None or close_ser is None or len(open_ser) < 4 or len(close_ser) < 4:
-      return False, ""
-
-    o = open_ser.to_numpy(dtype=float)
-    c = close_ser.to_numpy(dtype=float)
-    if any(np.isnan(x) for x in (o[-3], o[-2], o[-1], c[-3], c[-2], c[-1])):
-      return False, ""
-
-    yutan_boga = bool(
-        (o[-2] > c[-2] * 1.002)
-        and (c[-1] > o[-1])
-        and (o[-1] <= c[-2] * 1.001)
-        and (c[-1] >= o[-2])
-        and ((c[-1] - o[-1]) > (o[-2] - c[-2]) * 1.2)
-    )
-    sabah_yildizi = bool(
-        (o[-3] > c[-3] * 1.003)
-        and (abs(o[-2] - c[-2]) < (o[-3] - c[-3]) * 0.3)
-        and (c[-1] > o[-1])
-        and (c[-1] > (o[-3] + c[-3]) / 2.0)
-    )
-    boga_harami = bool(
-        (o[-2] > c[-2] * 1.003)
-        and (c[-1] > o[-1])
-        and (o[-1] > c[-2])
-        and (c[-1] < o[-2])
-        and ((o[-2] - c[-2]) > (c[-1] - o[-1]) * 2.0)
-    )
-
-    etiketler = []
-    if yutan_boga:
-      etiketler.append("Yutan Boğa")
-    if sabah_yildizi:
-      etiketler.append("Sabah Yıldızı")
-    if boga_harami:
-      etiketler.append("Boğa Harami")
-
-    if not etiketler:
-      return False, ""
-    return True, "+".join(etiketler)
-  except Exception:
-    return False, ""
-
-
 def build_1h_indicators(df_1h):
   """1 saatlik zaman dilimi indikatörlerini tek seferde hesaplar (15m ile karışmaz)."""
-  open_1h = df_1h["Open"]
   close_1h = df_1h["Close"]
   high_1h = df_1h["High"]
   low_1h = df_1h["Low"]
@@ -372,7 +320,6 @@ def build_1h_indicators(df_1h):
   efficiency_1h = margin_range_1h / (rvol_1h + 1e-5)
 
   return {
-      "open": open_1h,
       "close": close_1h,
       "high": high_1h,
       "low": low_1h,
@@ -396,7 +343,6 @@ def build_1h_indicators(df_1h):
 
 def build_15m_indicators(df_15m):
   """15 dakikalık zaman dilimi indikatörlerini tek seferde hesaplar (1h ile karışmaz)."""
-  open_15m = df_15m["Open"]
   close_15m = df_15m["Close"]
   high_15m = df_15m["High"]
   low_15m = df_15m["Low"]
@@ -453,7 +399,6 @@ def build_15m_indicators(df_15m):
   wave_efficiency_15m = margin_range_15m / rvol_eff_curr
 
   return {
-      "open": open_15m,
       "close": close_15m,
       "high": high_15m,
       "low": low_15m,
@@ -651,7 +596,6 @@ def run_scanner(provider=None):
 
       ind_1h = None
       ind_15m = None
-      mum_1h_etiket = ""
 
       try:
         def kayit_guncelle(kural_adi):
@@ -721,19 +665,6 @@ def run_scanner(provider=None):
                   toplam_puan += 30.0
           except Exception as e:
             print(f"  [Hata] Aslan 1h ({clean_ticker}): {e}")
-
-          # 🕯️🕯️🕯️ MUM ÜÇLÜ 1S (Ayrı 1h mum + HMA20 üstü + +DI>20)
-          mum_1h_ok, mum_1h_etiket = scan_mum_uclu(ind_1h)
-          if (
-              mum_1h_ok
-              and (not pd.isna(hma20_1h_curr))
-              and (close_curr_1h > hma20_1h_curr)
-              and (not pd.isna(plus_di_1h))
-              and (plus_di_1h > 20.0)
-              and kayit_guncelle("mum_uclu_1h")
-          ):
-            tetiklenen_str.append("Mum Üçlü 1S")
-            toplam_puan += 25.0
 
         df_15m = provider.extract_ticker_df(df_15m_all, clean_ticker, chunk)
         if passes_fast_prefilter(df_15m, min_bars=40):
@@ -870,7 +801,6 @@ def run_scanner(provider=None):
               "plus_di_1h": ind_1h["plus_di"] if ind_1h else 0.0,
               "rvol_1h": ind_1h["rvol"] if ind_1h else 0.0,
               "konum_1h": ind_1h["konum"] if ind_1h else 50.0,
-              "mum_1h_etiket": mum_1h_etiket,
               "rsi_15m": ind_15m["rsi"] if ind_15m else 0.0,
               "konum_15m": ind_15m["konum"] if ind_15m else 50.0,
               "mfi_15m": ind_15m["mfi"] if ind_15m else 50.0,
@@ -917,11 +847,9 @@ def run_scanner(provider=None):
         for strat in item["stratejiler"]:
           strat_upper = strat.upper()
           if "YAKALA 15" in strat_upper:
-            mesaj_satirlari.append(f"• 🪤🪤🪤 {strat} (15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
+            mesaj_satirlari.append(f"• 🩷🩷🩷 {strat} (15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
           elif "DELİRDİ 15 DK" in strat_upper:
             mesaj_satirlari.append(f"• ⚡⚡⚡ {strat} (15d RVOL:{item['rvol_15m']:.2f} | 15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
-          elif "MUM ÜÇLÜ 1S" in strat_upper:
-            mesaj_satirlari.append(f"• 🕯️🕯️🕯️ {strat} ({item['mum_1h_etiket']} | 1s RSI:{item['rsi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
           elif "ÇEKİRGE" in strat_upper:
             mesaj_satirlari.append(f"• 🌿🚀🐕 {strat} (MFI:{item['mfi_15m']:.1f} | RVOL:{item['rvol_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
           elif "TEHLİKELİ HİBRİT" in strat_upper:
