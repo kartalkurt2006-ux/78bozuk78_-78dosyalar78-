@@ -1,18 +1,6 @@
 {
     "kayitlar": {
         "1h_dalga_gorsel": {
-            "BYDNR.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 14.199999809265137,
-                "son_fiyat": 14.199999809265137,
-                "tekrar_sayisi": 11
-            },
-            "YATAS.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 17.700000762939453,
-                "son_fiyat": 18.969999313354492,
-                "tekrar_sayisi": 34
-            },
             "ALKIM.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 10.5,
@@ -166,8 +154,8 @@
             "SELVA.IS": {
                 "zaman": 1797326149.9544392,
                 "ilk_fiyat": 0.8399999737739563,
-                "son_fiyat": 0.8399999737739563,
-                "tekrar_sayisi": 5
+                "son_fiyat": 0.800000011920929,
+                "tekrar_sayisi": 6
             },
             "KFEIN.IS": {
                 "zaman": 1797327062.8815958,
@@ -191,7 +179,7 @@
                 "zaman": 1797332474.637098,
                 "ilk_fiyat": 2.450000047683716,
                 "son_fiyat": 2.3499999046325684,
-                "tekrar_sayisi": 19
+                "tekrar_sayisi": 20
             },
             "AEFES.IS": {
                 "zaman": 1797333355.3731968,
@@ -562,8 +550,8 @@
             "EREGL.IS": {
                 "zaman": 1797838275.443781,
                 "ilk_fiyat": 30.360000610351562,
-                "son_fiyat": 31.5,
-                "tekrar_sayisi": 33
+                "son_fiyat": 31.540000915527344,
+                "tekrar_sayisi": 34
             },
             "GLCVY.IS": {
                 "zaman": 1797838275.443781,
@@ -574,8 +562,8 @@
             "ISGYO.IS": {
                 "zaman": 1797838275.443781,
                 "ilk_fiyat": 16.290000915527344,
-                "son_fiyat": 16.75,
-                "tekrar_sayisi": 21
+                "son_fiyat": 16.81999969482422,
+                "tekrar_sayisi": 22
             },
             "EGPRO.IS": {
                 "zaman": 1797840955.4103389,
@@ -904,8 +892,8 @@
             "CVKMD.IS": {
                 "zaman": 1798038953.860091,
                 "ilk_fiyat": 10.130000114440918,
-                "son_fiyat": 11.029999732971191,
-                "tekrar_sayisi": 20
+                "son_fiyat": 11.039999961853027,
+                "tekrar_sayisi": 21
             },
             "ZRGYO.IS": {
                 "zaman": 1798039875.408599,
@@ -1211,13 +1199,13 @@
                 "zaman": 1798120879.384053,
                 "ilk_fiyat": 84.3499984741211,
                 "son_fiyat": 84.19999694824219,
-                "tekrar_sayisi": 3
+                "tekrar_sayisi": 4
             },
             "EFOR.IS": {
                 "zaman": 1798121763.813947,
                 "ilk_fiyat": 14.0600004196167,
-                "son_fiyat": 14.149999618530273,
-                "tekrar_sayisi": 2
+                "son_fiyat": 14.229999542236328,
+                "tekrar_sayisi": 3
             },
             "EGEGY.IS": {
                 "zaman": 1798121763.813947,
@@ -1241,23 +1229,11 @@
                 "zaman": 1798122663.605299,
                 "ilk_fiyat": 1.1299999952316284,
                 "son_fiyat": 1.1299999952316284,
-                "tekrar_sayisi": 1
+                "tekrar_sayisi": 2
             }
         },
         "kusursuz_yakala": {},
         "dip_hibrit": {
-            "HATEK.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 5.849999904632568,
-                "son_fiyat": 6.010000228881836,
-                "tekrar_sayisi": 12
-            },
-            "KONYA.IS": {
-                "zaman": 1797259544.5959105,
-                "ilk_fiyat": 2687.5,
-                "son_fiyat": 2680.0,
-                "tekrar_sayisi": 6
-            },
             "AZTEK.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 2.119999885559082,
@@ -2053,8 +2029,8 @@
             "GOZDE.IS": {
                 "zaman": 1797943559.5999355,
                 "ilk_fiyat": 16.510000228881836,
-                "son_fiyat": 17.280000686645508,
-                "tekrar_sayisi": 6
+                "son_fiyat": 17.229999542236328,
+                "tekrar_sayisi": 7
             },
             "AKFIS.IS": {
                 "zaman": 1797951679.1571767,
@@ -2287,8 +2263,8 @@
             "AHSGY.IS": {
                 "zaman": 1798103752.857058,
                 "ilk_fiyat": 6.590000152587891,
-                "son_fiyat": 6.650000095367432,
-                "tekrar_sayisi": 5
+                "son_fiyat": 6.789999961853027,
+                "tekrar_sayisi": 6
             },
             "AKSGY.IS": {
                 "zaman": 1798103752.857058,
@@ -2485,8 +2461,8 @@
             "ERSU.IS": {
                 "zaman": 1798115469.347592,
                 "ilk_fiyat": 12.510000228881836,
-                "son_fiyat": 12.600000381469727,
-                "tekrar_sayisi": 2
+                "son_fiyat": 12.670000076293945,
+                "tekrar_sayisi": 3
             },
             "GENTS.IS": {
                 "zaman": 1798117285.0396304,
@@ -2505,16 +2481,28 @@
                 "ilk_fiyat": 4.909999847412109,
                 "son_fiyat": 4.909999847412109,
                 "tekrar_sayisi": 1
+            },
+            "BETAE.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 46.65999984741211,
+                "son_fiyat": 46.65999984741211,
+                "tekrar_sayisi": 1
+            },
+            "INVEO.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 3.3399999141693115,
+                "son_fiyat": 3.3399999141693115,
+                "tekrar_sayisi": 1
+            },
+            "SKTAS.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 1.1299999952316284,
+                "son_fiyat": 1.1299999952316284,
+                "tekrar_sayisi": 1
             }
         },
         "firtina_1": {},
         "deli_gitan_1h": {
-            "MAKIM.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 11.479999542236328,
-                "son_fiyat": 11.819999694824219,
-                "tekrar_sayisi": 13
-            },
             "ALKIM.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 10.5,
@@ -3475,18 +3463,6 @@
         "super_15_bb_cross": {},
         "kartal_1s": {},
         "cekirge_15m": {
-            "ALCTL.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 60.45000076293945,
-                "son_fiyat": 57.099998474121094,
-                "tekrar_sayisi": 7
-            },
-            "SONME.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 90.8499984741211,
-                "son_fiyat": 84.4000015258789,
-                "tekrar_sayisi": 4
-            },
             "ENJSA.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 101.19999694824219,
@@ -3976,8 +3952,8 @@
             "ISGYO.IS": {
                 "zaman": 1797842757.0866141,
                 "ilk_fiyat": 16.329999923706055,
-                "son_fiyat": 16.459999084472656,
-                "tekrar_sayisi": 5
+                "son_fiyat": 16.81999969482422,
+                "tekrar_sayisi": 6
             },
             "ISGSY.IS": {
                 "zaman": 1797843678.3910666,
@@ -4300,8 +4276,8 @@
             "KRPLS.IS": {
                 "zaman": 1797866160.2946937,
                 "ilk_fiyat": 11.899999618530273,
-                "son_fiyat": 12.239999771118164,
-                "tekrar_sayisi": 28
+                "son_fiyat": 12.34000015258789,
+                "tekrar_sayisi": 29
             },
             "INDES.IS": {
                 "zaman": 1797867074.3557606,
@@ -4546,8 +4522,8 @@
             "BETAE.IS": {
                 "zaman": 1798033562.1538117,
                 "ilk_fiyat": 45.36000061035156,
-                "son_fiyat": 46.15999984741211,
-                "tekrar_sayisi": 8
+                "son_fiyat": 46.65999984741211,
+                "tekrar_sayisi": 9
             },
             "ORGE.IS": {
                 "zaman": 1798033562.1538117,
@@ -5116,8 +5092,8 @@
             "ERSU.IS": {
                 "zaman": 1798116361.0932033,
                 "ilk_fiyat": 12.5,
-                "son_fiyat": 12.699999809265137,
-                "tekrar_sayisi": 2
+                "son_fiyat": 12.670000076293945,
+                "tekrar_sayisi": 3
             },
             "VERUS.IS": {
                 "zaman": 1798116361.0932033,
@@ -5225,7 +5201,7 @@
                 "zaman": 1798121763.813947,
                 "ilk_fiyat": 7.110000133514404,
                 "son_fiyat": 7.110000133514404,
-                "tekrar_sayisi": 1
+                "tekrar_sayisi": 2
             },
             "GEREL.IS": {
                 "zaman": 1798121763.813947,
@@ -5237,6 +5213,18 @@
                 "zaman": 1798122663.605299,
                 "ilk_fiyat": 7.269999980926514,
                 "son_fiyat": 7.269999980926514,
+                "tekrar_sayisi": 1
+            },
+            "OYYAT.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 17.670000076293945,
+                "son_fiyat": 17.670000076293945,
+                "tekrar_sayisi": 1
+            },
+            "PASEU.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 21.65999984741211,
+                "son_fiyat": 21.65999984741211,
                 "tekrar_sayisi": 1
             }
         },
@@ -5268,12 +5256,6 @@
         },
         "kartal_ozel": {},
         "kartal_dalgasi": {
-            "ERBOS.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 80.1500015258789,
-                "son_fiyat": 80.3499984741211,
-                "tekrar_sayisi": 8
-            },
             "BYDNR.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 14.289999961853027,
@@ -5699,12 +5681,6 @@
         "delirdi_15dk": {},
         "super_cekirge": {},
         "manyak_1h": {
-            "BYDNR.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 14.199999809265137,
-                "son_fiyat": 14.199999809265137,
-                "tekrar_sayisi": 10
-            },
             "BORLS.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 1.3799999952316284,
@@ -6427,12 +6403,6 @@
             }
         },
         "super_5_bb_cross": {
-            "KRTEK.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 4.170000076293945,
-                "son_fiyat": 5.010000228881836,
-                "tekrar_sayisi": 30
-            },
             "ORCAY.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 1.559999942779541,
@@ -7342,12 +7312,6 @@
         },
         "ashi_taramasi": {},
         "aslan_1h": {
-            "YATAS.IS": {
-                "zaman": 1797259544.5959105,
-                "ilk_fiyat": 17.719999313354492,
-                "son_fiyat": 18.709999084472656,
-                "tekrar_sayisi": 24
-            },
             "ALKIM.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 10.5,
@@ -7508,7 +7472,7 @@
                 "zaman": 1797348659.748538,
                 "ilk_fiyat": 12.0,
                 "son_fiyat": 10.399999618530273,
-                "tekrar_sayisi": 23
+                "tekrar_sayisi": 24
             },
             "SNGYO.IS": {
                 "zaman": 1797406265.9671798,
@@ -7598,7 +7562,7 @@
                 "zaman": 1797496270.9503427,
                 "ilk_fiyat": 31.280000686645508,
                 "son_fiyat": 30.479999542236328,
-                "tekrar_sayisi": 15
+                "tekrar_sayisi": 16
             },
             "NUHCM.IS": {
                 "zaman": 1797497153.4675858,
@@ -7849,8 +7813,8 @@
             "EREGL.IS": {
                 "zaman": 1797838275.443781,
                 "ilk_fiyat": 30.360000610351562,
-                "son_fiyat": 30.760000228881836,
-                "tekrar_sayisi": 14
+                "son_fiyat": 31.540000915527344,
+                "tekrar_sayisi": 15
             },
             "LMKDC.IS": {
                 "zaman": 1797838275.443781,
@@ -7879,8 +7843,8 @@
             "YEOTK.IS": {
                 "zaman": 1797838275.443781,
                 "ilk_fiyat": 23.420000076293945,
-                "son_fiyat": 24.139999389648438,
-                "tekrar_sayisi": 19
+                "son_fiyat": 23.239999771118164,
+                "tekrar_sayisi": 20
             },
             "KRGYO.IS": {
                 "zaman": 1797841867.7227051,
@@ -8089,8 +8053,8 @@
             "CVKMD.IS": {
                 "zaman": 1797932758.819847,
                 "ilk_fiyat": 10.0,
-                "son_fiyat": 11.029999732971191,
-                "tekrar_sayisi": 41
+                "son_fiyat": 11.039999961853027,
+                "tekrar_sayisi": 42
             },
             "GRNYO.IS": {
                 "zaman": 1797932758.819847,
@@ -8162,7 +8126,7 @@
                 "zaman": 1798021872.3426363,
                 "ilk_fiyat": 133.89999389648438,
                 "son_fiyat": 135.8000030517578,
-                "tekrar_sayisi": 44
+                "tekrar_sayisi": 45
             },
             "LIDFA.IS": {
                 "zaman": 1798025841.1251335,
@@ -8492,7 +8456,7 @@
                 "zaman": 1798108272.0045998,
                 "ilk_fiyat": 2.450000047683716,
                 "son_fiyat": 2.450000047683716,
-                "tekrar_sayisi": 9
+                "tekrar_sayisi": 10
             },
             "ULUUN.IS": {
                 "zaman": 1798109158.7214897,
@@ -8539,14 +8503,14 @@
             "AHSGY.IS": {
                 "zaman": 1798113674.832689,
                 "ilk_fiyat": 6.619999885559082,
-                "son_fiyat": 6.699999809265137,
-                "tekrar_sayisi": 5
+                "son_fiyat": 6.789999961853027,
+                "tekrar_sayisi": 6
             },
             "IZINV.IS": {
                 "zaman": 1798113674.832689,
                 "ilk_fiyat": 18.540000915527344,
                 "son_fiyat": 18.540000915527344,
-                "tekrar_sayisi": 11
+                "tekrar_sayisi": 12
             },
             "NETAS.IS": {
                 "zaman": 1798113674.832689,
@@ -8594,7 +8558,7 @@
                 "zaman": 1798118163.6625912,
                 "ilk_fiyat": 1.1100000143051147,
                 "son_fiyat": 1.1299999952316284,
-                "tekrar_sayisi": 5
+                "tekrar_sayisi": 6
             },
             "BINHO.IS": {
                 "zaman": 1798119073.3176234,
@@ -8605,8 +8569,8 @@
             "HEDEF.IS": {
                 "zaman": 1798119073.3176234,
                 "ilk_fiyat": 4.78000020980835,
-                "son_fiyat": 4.869999885559082,
-                "tekrar_sayisi": 5
+                "son_fiyat": 4.820000171661377,
+                "tekrar_sayisi": 6
             },
             "SAFKR.IS": {
                 "zaman": 1798119966.1143258,
@@ -8624,7 +8588,7 @@
                 "zaman": 1798120879.384053,
                 "ilk_fiyat": 9.229999542236328,
                 "son_fiyat": 9.229999542236328,
-                "tekrar_sayisi": 1
+                "tekrar_sayisi": 2
             },
             "ZEDUR.IS": {
                 "zaman": 1798120879.384053,
@@ -8635,8 +8599,8 @@
             "BETAE.IS": {
                 "zaman": 1798122663.605299,
                 "ilk_fiyat": 46.15999984741211,
-                "son_fiyat": 46.15999984741211,
-                "tekrar_sayisi": 1
+                "son_fiyat": 46.65999984741211,
+                "tekrar_sayisi": 2
             },
             "DEVA.IS": {
                 "zaman": 1798122663.605299,
@@ -8647,35 +8611,29 @@
             "KAREL.IS": {
                 "zaman": 1798122663.605299,
                 "ilk_fiyat": 3.890000104904175,
-                "son_fiyat": 3.890000104904175,
+                "son_fiyat": 3.880000114440918,
+                "tekrar_sayisi": 2
+            },
+            "ACSEL.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 75.80000305175781,
+                "son_fiyat": 75.80000305175781,
+                "tekrar_sayisi": 1
+            },
+            "DOFRB.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 48.84000015258789,
+                "son_fiyat": 48.84000015258789,
+                "tekrar_sayisi": 1
+            },
+            "OBASE.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 14.84000015258789,
+                "son_fiyat": 14.84000015258789,
                 "tekrar_sayisi": 1
             }
         },
         "ozel_deney": {
-            "AYCES.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 288.75,
-                "son_fiyat": 288.75,
-                "tekrar_sayisi": 1
-            },
-            "CIMSA.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 40.220001220703125,
-                "son_fiyat": 40.97999954223633,
-                "tekrar_sayisi": 5
-            },
-            "ERSU.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 14.34000015258789,
-                "son_fiyat": 14.34000015258789,
-                "tekrar_sayisi": 1
-            },
-            "TATEN.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 3.380000114440918,
-                "son_fiyat": 3.2200000286102295,
-                "tekrar_sayisi": 12
-            },
             "AEFES.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 15.470000267028809,
@@ -9717,18 +9675,6 @@
         },
         "tarama_15dk_hma_di_mfi_cmf": {},
         "saatlik_dalga": {
-            "BYDNR.IS": {
-                "zaman": 1797258663.796254,
-                "ilk_fiyat": 14.199999809265137,
-                "son_fiyat": 14.199999809265137,
-                "tekrar_sayisi": 11
-            },
-            "TMPOL.IS": {
-                "zaman": 1797259544.5959105,
-                "ilk_fiyat": 73.69999694824219,
-                "son_fiyat": 76.05000305175781,
-                "tekrar_sayisi": 11
-            },
             "BORLS.IS": {
                 "zaman": 1797260475.705463,
                 "ilk_fiyat": 1.3799999952316284,
@@ -12422,8 +12368,8 @@
             "AHSGY.IS": {
                 "zaman": 1798029073.7978241,
                 "ilk_fiyat": 6.400000095367432,
-                "son_fiyat": 6.630000114440918,
-                "tekrar_sayisi": 7
+                "son_fiyat": 6.789999961853027,
+                "tekrar_sayisi": 8
             },
             "HTTBT.IS": {
                 "zaman": 1798029073.7978241,
@@ -12644,8 +12590,8 @@
             "KRPLS.IS": {
                 "zaman": 1798039875.408599,
                 "ilk_fiyat": 12.100000381469727,
-                "son_fiyat": 12.100000381469727,
-                "tekrar_sayisi": 8
+                "son_fiyat": 12.34000015258789,
+                "tekrar_sayisi": 9
             },
             "MIATK.IS": {
                 "zaman": 1798039875.408599,
@@ -13232,8 +13178,8 @@
             "CWENE.IS": {
                 "zaman": 1798101073.9106371,
                 "ilk_fiyat": 14.229999542236328,
-                "son_fiyat": 14.229999542236328,
-                "tekrar_sayisi": 1
+                "son_fiyat": 14.279999732971191,
+                "tekrar_sayisi": 2
             },
             "KARSN.IS": {
                 "zaman": 1798101073.9106371,
@@ -13604,8 +13550,8 @@
             "PASEU.IS": {
                 "zaman": 1798110080.1243532,
                 "ilk_fiyat": 21.0,
-                "son_fiyat": 21.760000228881836,
-                "tekrar_sayisi": 2
+                "son_fiyat": 21.65999984741211,
+                "tekrar_sayisi": 3
             },
             "DOGUB.IS": {
                 "zaman": 1798110958.045676,
@@ -13664,8 +13610,8 @@
             "BETAE.IS": {
                 "zaman": 1798121763.813947,
                 "ilk_fiyat": 46.0,
-                "son_fiyat": 46.15999984741211,
-                "tekrar_sayisi": 2
+                "son_fiyat": 46.65999984741211,
+                "tekrar_sayisi": 3
             },
             "BRLSM.IS": {
                 "zaman": 1798121763.813947,
@@ -13695,6 +13641,12 @@
                 "zaman": 1798122663.605299,
                 "ilk_fiyat": 7.199999809265137,
                 "son_fiyat": 7.199999809265137,
+                "tekrar_sayisi": 1
+            },
+            "GLBMD.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 5.179999828338623,
+                "son_fiyat": 5.179999828338623,
                 "tekrar_sayisi": 1
             }
         },
@@ -13852,8 +13804,8 @@
             "AHSGY.IS": {
                 "zaman": 1798029957.5785346,
                 "ilk_fiyat": 6.360000133514404,
-                "son_fiyat": 6.360000133514404,
-                "tekrar_sayisi": 1
+                "son_fiyat": 6.789999961853027,
+                "tekrar_sayisi": 2
             },
             "BTCIM.IS": {
                 "zaman": 1798030878.9825072,
@@ -14387,6 +14339,24 @@
                 "zaman": 1798122663.605299,
                 "ilk_fiyat": 7.199999809265137,
                 "son_fiyat": 7.199999809265137,
+                "tekrar_sayisi": 1
+            },
+            "BETAE.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 46.65999984741211,
+                "son_fiyat": 46.65999984741211,
+                "tekrar_sayisi": 1
+            },
+            "CEOEM.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 14.319999694824219,
+                "son_fiyat": 14.319999694824219,
+                "tekrar_sayisi": 1
+            },
+            "SRVGY.IS": {
+                "zaman": 1798123558.5409992,
+                "ilk_fiyat": 1.5,
+                "son_fiyat": 1.5,
                 "tekrar_sayisi": 1
             }
         },
