@@ -163,9 +163,9 @@ class YFinanceMarketDataProvider:
 
   def fetch_chunk_bundle(self, chunk_idx, total_chunks, chunk):
     print(f"Grup {chunk_idx}/{total_chunks} verileri indiriliyor ({len(chunk)} hisse)...")
-    df_1h_all = self.download_batch(chunk, "1h", "1mo")
-    df_15m_all = self.download_batch(chunk, "15m", "7d")
-    return chunk_idx, chunk, df_1h_all, df_15m_all
+    # 1 saatlik mumlar 15m veriden üretilir (saatlik_mum_uret); ayrıca 1h indirilmez
+    df_15m_all = self.download_batch(chunk, "15m", "1mo")
+    return chunk_idx, chunk, df_15m_all
 
   def get_live_price(self, clean_ticker, fallback_price):
     try:
@@ -189,6 +189,26 @@ def son_bos_mumu_at(df):
   if pd.isna(son) or son <= 0:
     return df.iloc[:-1]
   return df
+
+
+def saatlik_mum_uret(df_15m):
+  """15 dakikalık veriden 10:00, 11:00 ... 17:00 başlangıçlı 1 saatlik mumlar üretir.
+
+  Yahoo'nun hazır 1h verisi günün ilk mumunda hacmi 0 veriyor; 15m veride bu hacim var.
+  10:00 öncesi (açılış eşleşmesi) 10:00 mumuna, 18:00 kapanış kaydı 17:00 mumuna katılır.
+  """
+  if df_15m is None or df_15m.empty or "Close" not in df_15m.columns:
+    return pd.DataFrame()
+  df = df_15m.dropna(subset=["Open", "High", "Low", "Close"])
+  if df.empty:
+    return pd.DataFrame()
+  zaman = pd.DatetimeIndex(df.index)
+  zaman = (zaman.tz_localize("UTC") if zaman.tz is None else zaman).tz_convert(TZ_TR)
+  saat = np.clip(zaman.hour, 10, 17)
+  mum = zaman.normalize() + pd.to_timedelta(saat, unit="h")
+  return df.groupby(mum).agg(
+      {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
+  )
 
 
 def mum_zamani(df):
@@ -765,7 +785,7 @@ def run_scanner(provider=None):
 
   chunk_results.sort(key=lambda x: x[0])
 
-  for chunk_idx, chunk, df_1h_all, df_15m_all in chunk_results:
+  for chunk_idx, chunk, df_15m_all in chunk_results:
     for clean_ticker in chunk:
       temiz_isim = clean_ticker.replace(".IS", "")
       tetiklenen_str = []
@@ -803,7 +823,8 @@ def run_scanner(provider=None):
           tetiklenen_kurallar.append(kural_adi)
           return True
 
-        df_1h = son_bos_mumu_at(provider.extract_ticker_df(df_1h_all, clean_ticker, chunk))
+        ham_15m = provider.extract_ticker_df(df_15m_all, clean_ticker, chunk)
+        df_1h = son_bos_mumu_at(saatlik_mum_uret(ham_15m))
         if passes_fast_prefilter(df_1h, min_bars=40) and (is_manual_run or veri_bugunun_mu(df_1h)):
           ind_1h = build_1h_indicators(df_1h)
           close_curr_1h = ind_1h["close_curr"]
@@ -853,7 +874,7 @@ def run_scanner(provider=None):
             tetiklenen_str.append("BULUT KIRILIMI")
             toplam_puan += 40.0
 
-        df_15m = son_bos_mumu_at(provider.extract_ticker_df(df_15m_all, clean_ticker, chunk))
+        df_15m = son_bos_mumu_at(ham_15m.iloc[-240:])  # 15m taramaları eskisi gibi son ~7 günü kullanır
         if passes_fast_prefilter(df_15m, min_bars=40) and (is_manual_run or veri_bugunun_mu(df_15m)):
           ind_15m = build_15m_indicators(df_15m)
           if guncel_fiyat == 0.0:
