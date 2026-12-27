@@ -251,6 +251,30 @@ def calculate_hma(series, period=20):
     return pd.Series(dtype=float)
 
 
+def wilder_ort(series, period=14):
+  """TradingView'in RSI ve DMI'da kullandığı Wilder ortalaması (RMA)."""
+  return series.ewm(alpha=1 / period, adjust=False).mean()
+
+
+def calculate_rsi(close, period=14):
+  delta = close.diff()
+  kazanc = wilder_ort(delta.where(delta > 0, 0.0), period)
+  kayip = wilder_ort(-delta.where(delta < 0, 0.0), period)
+  return 100 - (100 / (1 + kazanc / (kayip + 1e-10)))
+
+
+def calculate_di(high, low, close, period=14):
+  """(+DI, -DI) serilerini TradingView DMI ile aynı yöntemle hesaplar."""
+  yukari = high.diff()
+  asagi = -low.diff()
+  arti_dm = yukari.where((yukari > asagi) & (yukari > 0), 0.0)
+  eksi_dm = asagi.where((asagi > yukari) & (asagi > 0), 0.0)
+  onceki = close.shift(1)
+  tr = pd.concat([high - low, (high - onceki).abs(), (low - onceki).abs()], axis=1).max(axis=1)
+  atr = wilder_ort(tr, period) + 1e-10
+  return 100 * wilder_ort(arti_dm, period) / atr, 100 * wilder_ort(eksi_dm, period) / atr
+
+
 def calculate_mfi(high, low, close, volume, period=14):
   try:
     tp = (high + low + close) / 3
@@ -385,28 +409,12 @@ def build_1h_indicators(df_1h):
   low_1h = df_1h["Low"]
   volume_1h = df_1h["Volume"]
 
-  delta_1h = close_1h.diff()
-  gain_1h = (delta_1h.where(delta_1h > 0, 0)).rolling(14).mean()
-  loss_1h = (-delta_1h.where(delta_1h < 0, 0)).rolling(14).mean()
-  rs_1h = gain_1h / (loss_1h + 1e-10)
-  rsi_1h = (100 - (100 / (1 + rs_1h))).iloc[-1]
+  rsi_1h = calculate_rsi(close_1h).iloc[-1]
 
   mfi_ser_1h = calculate_mfi(high_1h, low_1h, close_1h, volume_1h, 14)
   mfi_1h = mfi_ser_1h.iloc[-1]
 
-  up_move_1h = high_1h.diff()
-  down_move_1h = -low_1h.diff()
-  plus_dm_1h = up_move_1h.where((up_move_1h > down_move_1h) & (up_move_1h > 0), 0)
-  minus_dm_1h = down_move_1h.where((down_move_1h > up_move_1h) & (down_move_1h > 0), 0)
-  tr_1h = pd.concat(
-      [high_1h - low_1h, (high_1h - close_1h.shift(1)).abs(), (low_1h - close_1h.shift(1)).abs()],
-      axis=1,
-  ).max(axis=1)
-
-  tr_sum_1h = tr_1h.rolling(14).sum() + 1e-10
-  plus_di_ser_1h = 100 * (plus_dm_1h.rolling(14).sum() / tr_sum_1h)
-  minus_di_ser_1h = 100 * (minus_dm_1h.rolling(14).sum() / tr_sum_1h)
-
+  plus_di_ser_1h, minus_di_ser_1h = calculate_di(high_1h, low_1h, close_1h)
   plus_di_1h = plus_di_ser_1h.iloc[-1]
   minus_di_1h = minus_di_ser_1h.iloc[-1]
 
@@ -461,11 +469,7 @@ def build_15m_indicators(df_15m):
   low_15m = df_15m["Low"]
   volume_15m = df_15m["Volume"]
 
-  delta_15m = close_15m.diff()
-  gain_15m = (delta_15m.where(delta_15m > 0, 0)).rolling(14).mean()
-  loss_15m = (-delta_15m.where(delta_15m < 0, 0)).rolling(14).mean()
-  rs_15m = gain_15m / (loss_15m + 1e-10)
-  rsi_15m = (100 - (100 / (1 + rs_15m))).iloc[-1]
+  rsi_15m = calculate_rsi(close_15m).iloc[-1]
 
   mfi_ser_15m = calculate_mfi(high_15m, low_15m, close_15m, volume_15m, 14)
   mfi_15m = mfi_ser_15m.iloc[-1]
@@ -473,18 +477,7 @@ def build_15m_indicators(df_15m):
   rvol_ser_15m = volume_15m / volume_15m.rolling(window=20).mean()
   rvol_15m = rvol_ser_15m.iloc[-1] if not pd.isna(rvol_ser_15m.iloc[-1]) else 1.0
 
-  up_move_15m = high_15m.diff()
-  down_move_15m = -low_15m.diff()
-  plus_dm_15m = up_move_15m.where((up_move_15m > down_move_15m) & (up_move_15m > 0), 0)
-  minus_dm_15m = down_move_15m.where((down_move_15m > up_move_15m) & (down_move_15m > 0), 0)
-  tr_15m = pd.concat(
-      [high_15m - low_15m, (high_15m - close_15m.shift()).abs(), (low_15m - close_15m.shift()).abs()],
-      axis=1,
-  ).max(axis=1)
-
-  tr_sum_15m = tr_15m.rolling(14).sum() + 1e-10
-  plus_di_ser_15m = 100 * (plus_dm_15m.rolling(14).sum() / tr_sum_15m)
-  minus_di_ser_15m = 100 * (minus_dm_15m.rolling(14).sum() / tr_sum_15m)
+  plus_di_ser_15m, minus_di_ser_15m = calculate_di(high_15m, low_15m, close_15m)
   plus_di_15m = plus_di_ser_15m.iloc[-1]
   minus_di_15m = minus_di_ser_15m.iloc[-1]
 
@@ -908,23 +901,7 @@ def run_scanner(provider=None):
           # 🟢 TEHLİKELİ HİBRİT KONTROLÜ
           try:
             if ind_1h is not None:
-              up_move_1h_th = ind_1h["high"].diff()
-              down_move_1h_th = -ind_1h["low"].diff()
-              plus_dm_1h_th = np.where((up_move_1h_th > down_move_1h_th) & (up_move_1h_th > 0), up_move_1h_th, 0.0)
-              tr_1h_th = pd.concat(
-                  [
-                      ind_1h["high"] - ind_1h["low"],
-                      (ind_1h["high"] - ind_1h["close"].shift(1)).abs(),
-                      (ind_1h["low"] - ind_1h["close"].shift(1)).abs(),
-                  ],
-                  axis=1,
-              ).max(axis=1)
-              plus_di_1h_th = (
-                  pd.Series(plus_dm_1h_th, index=ind_1h["close"].index).rolling(14).mean()
-                  / (tr_1h_th.rolling(14).mean() + 1e-10)
-              ) * 100
-
-              if plus_di_1h_th.iloc[-1] > 25.0:
+              if ind_1h["plus_di"] > 25.0:
                 if not hma9_15m.empty and len(hma9_15m) >= 2 and len(senkou_span_a) >= 2:
                   hma9_esnek = (
                       (hma9_15m.iloc[-2] <= senkou_span_a.iloc[-2] and hma9_15m.iloc[-1] > senkou_span_a.iloc[-1])
