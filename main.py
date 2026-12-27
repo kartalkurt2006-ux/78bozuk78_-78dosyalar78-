@@ -3,6 +3,7 @@ import json
 import os
 import time
 import math
+import concurrent.futures
 import numpy as np
 import pandas as pd
 import pytz
@@ -10,102 +11,125 @@ import requests
 import yfinance as yf
 
 # --- AYARLAR VE SABİTLER ---
-COOLDOWN_SECONDS = 3600  # Aynı hisse+kural için bildirimler arası süre
+COOLDOWN_SECONDS = 3600  # Aynı hisse için 1 saat bekleme süresi
+VERI_GECIKME_DK = 15  # Yahoo BIST verisinin tahmini gecikmesi (dakika)
+MIN_GECEN_DK = 15  # Hacim tahmini en fazla 60/15 = 4 kat büyütülür
+LOOKBACK_1H = 2  # 1 saatlikte kırılım en fazla kaç mum önce olabilir (eskiden 3)
 TZ_TR = pytz.timezone("Europe/Istanbul")
-VERI_GECIKMESI_DK = 15  # Yahoo BIST verisi gecikmeli
-INDIRME_THREAD = 8
 
+# Ntfy Kanal Ayarı
 NTFY_URL = "https://ntfy.sh/borsa_senet"
+
+# Tek Merkezi Hafıza Dosyası
 MERKEZI_HAFIZA_DOSYASI = "borsa_hafiza.json"
 
-# BIST hisseleri (Aralık 2026 pazar listeleri)
+# BIST Hisseleri - kaynak: KAP Pazarlar sayfası (28.12.2026), 631 pay. Fon, varant ve sertifikalar hariç.
 STOCKS = sorted(set([
-    "A1CAP.IS", "A1YEN.IS", "AAGYO.IS", "ACSEL.IS", "ADEL.IS", "ADESE.IS", "ADGYO.IS", "AEFES.IS", "AFYON.IS",
-    "AGESA.IS", "AGHOL.IS", "AGROT.IS", "AGYO.IS", "AHGAZ.IS", "AHSGY.IS", "AKBNK.IS", "AKCNS.IS", "AKENR.IS",
-    "AKFGY.IS", "AKFIS.IS", "AKFYE.IS", "AKGRT.IS", "AKHAN.IS", "AKMGY.IS", "AKSA.IS", "AKSEN.IS", "AKSGY.IS",
-    "AKSUE.IS", "AKYHO.IS", "ALARK.IS", "ALBRK.IS", "ALBTN.IS", "ALCAR.IS", "ALCTL.IS", "ALFAS.IS", "ALGYO.IS",
-    "ALKA.IS", "ALKIM.IS", "ALKLC.IS", "ALTNY.IS", "ALVES.IS", "ANELE.IS", "ANGEN.IS", "ANHYT.IS", "ANSGR.IS",
-    "ARASE.IS", "ARCLK.IS", "ARDYZ.IS", "ARENA.IS", "ARFYE.IS", "ARMGD.IS", "ARSAN.IS", "ARTMS.IS", "ARZUM.IS",
-    "ASELS.IS", "ASGYO.IS", "ASTOR.IS", "ASUZU.IS", "ATAGY.IS", "ATAKP.IS", "ATATP.IS", "ATATR.IS", "ATEKS.IS",
-    "ATLAS.IS", "ATSYH.IS", "AVGYO.IS", "AVHOL.IS", "AVOD.IS", "AVPGY.IS", "AVTUR.IS", "AYCES.IS", "AYDEM.IS",
-    "AYEN.IS", "AYGAZ.IS", "AZTEK.IS", "BAGFS.IS", "BAHKM.IS", "BAKAB.IS", "BALSU.IS", "BANVT.IS", "BARMA.IS",
-    "BASGZ.IS", "BAYRK.IS", "BEGYO.IS", "BERA.IS", "BESLR.IS", "BESTE.IS", "BETAE.IS", "BEYAZ.IS", "BFREN.IS",
-    "BIENY.IS", "BIGCH.IS", "BIGEN.IS", "BIGTK.IS", "BIMAS.IS", "BINBN.IS", "BINHO.IS", "BIOEN.IS", "BIZIM.IS",
-    "BJKAS.IS", "BKRGY.IS", "BLCYT.IS", "BLUME.IS", "BMSCH.IS", "BMSTL.IS", "BNTAS.IS", "BOBET.IS", "BORLS.IS",
-    "BORSK.IS", "BOSSA.IS", "BRISA.IS", "BRKO.IS", "BRKSN.IS", "BRKVY.IS", "BRLSM.IS", "BRMEN.IS", "BRSAN.IS",
-    "BRYAT.IS", "BSOKE.IS", "BTCIM.IS", "BUCIM.IS", "BULGS.IS", "BURCE.IS", "BURVA.IS", "BVSAN.IS", "BYDNR.IS",
-    "CANTE.IS", "CASA.IS", "CATES.IS", "CCOLA.IS", "CELHA.IS", "CEMAS.IS", "CEMTS.IS", "CEMZY.IS", "CEOEM.IS",
-    "CGCAM.IS", "CIMSA.IS", "CITAS.IS", "CLEBI.IS", "CMBTN.IS", "CONSE.IS", "COSMO.IS", "CRDFA.IS", "CRFSA.IS",
-    "CUSAN.IS", "CVKMD.IS", "CWENE.IS", "DAGI.IS", "DAPGM.IS", "DARDL.IS", "DCTTR.IS", "DENGE.IS", "DERHL.IS",
-    "DERIM.IS", "DESA.IS", "DESPC.IS", "DEVA.IS", "DGATE.IS", "DGGYO.IS", "DGNMO.IS", "DIRIT.IS", "DITAS.IS",
-    "DMRGD.IS", "DMSAS.IS", "DNISI.IS", "DOAS.IS", "DOCO.IS", "DOFER.IS", "DOFRB.IS", "DOGUB.IS", "DOHOL.IS",
-    "DOKTA.IS", "DSTKF.IS", "DUNYH.IS", "DURDO.IS", "DURKN.IS", "DYOBY.IS", "DZGYO.IS", "EBEBK.IS", "ECILC.IS",
-    "ECOGR.IS", "ECZYT.IS", "EDATA.IS", "EDIP.IS", "EFOR.IS", "EGEEN.IS", "EGEGY.IS", "EGEPO.IS", "EGGUB.IS",
-    "EGPRO.IS", "EGSER.IS", "EKDMR.IS", "EKGYO.IS", "EKIM.IS", "EKIZ.IS", "EKOS.IS", "EKSUN.IS", "ELITE.IS",
-    "EMKEL.IS", "EMNIS.IS", "EMPAE.IS", "ENDAE.IS", "ENERY.IS", "ENJSA.IS", "ENKAI.IS", "ENSRI.IS", "ENTRA.IS",
-    "EPLAS.IS", "ERBOS.IS", "ERCB.IS", "EREGL.IS", "ERSU.IS", "ESCAR.IS", "ESCOM.IS", "ESEN.IS", "ETILR.IS",
-    "ETYAT.IS", "EUHOL.IS", "EUKYO.IS", "EUPWR.IS", "EUREN.IS", "EUYO.IS", "EYGYO.IS", "FADE.IS", "FENER.IS",
-    "FLAP.IS", "FMIZP.IS", "FONET.IS", "FORMT.IS", "FORTE.IS", "FRIGO.IS", "FRMPL.IS", "FROTO.IS", "FZLGY.IS",
-    "GARAN.IS", "GARFA.IS", "GATEG.IS", "GEDIK.IS", "GEDZA.IS", "GENIL.IS", "GENKM.IS", "GENTS.IS", "GEREL.IS",
-    "GESAN.IS", "GIPTA.IS", "GLBMD.IS", "GLCVY.IS", "GLRMK.IS", "GLRYH.IS", "GLYHO.IS", "GMTAS.IS", "GOKNR.IS",
-    "GOLDA.IS", "GOLTS.IS", "GOODY.IS", "GOZDE.IS", "GRNYO.IS", "GRSEL.IS", "GRTHO.IS", "GSDDE.IS", "GSDHO.IS",
-    "GSRAY.IS", "GUBRF.IS", "GUNDG.IS", "GWIND.IS", "GZNMI.IS", "HALKB.IS", "HATEK.IS", "HATSN.IS", "HDFGS.IS",
-    "HEDEF.IS", "HEKTS.IS", "HKTM.IS", "HLGYO.IS", "HOROZ.IS", "HRKET.IS", "HTTBT.IS", "HUBVC.IS", "HUNER.IS",
-    "HURGZ.IS", "ICBCT.IS", "ICUGS.IS", "IDGYO.IS", "IEYHO.IS", "IHAAS.IS", "IHEVA.IS", "IHGZT.IS", "IHLAS.IS",
-    "IHLGM.IS", "IHYAY.IS", "IMASM.IS", "INDES.IS", "INFO.IS", "INGRM.IS", "INTEM.IS", "INTET.IS", "INVEO.IS",
-    "INVES.IS", "ISATR.IS", "ISBTR.IS", "ISCTR.IS", "ISDMR.IS", "ISFIN.IS", "ISGSY.IS", "ISGYO.IS", "ISKPL.IS",
-    "ISKUR.IS", "ISMEN.IS", "ISSEN.IS", "ISVEA.IS", "ISYAT.IS", "IZENR.IS", "IZFAS.IS", "IZINV.IS", "IZMDC.IS",
-    "JANTS.IS", "KAPLM.IS", "KARCL.IS", "KAREL.IS", "KARSN.IS", "KARTN.IS", "KATMR.IS", "KAYSE.IS", "KBORU.IS",
-    "KCAER.IS", "KCHOL.IS", "KERVN.IS", "KFEIN.IS", "KGYO.IS", "KIMMR.IS", "KLGYO.IS", "KLKIM.IS", "KLMSN.IS",
-    "KLRHO.IS", "KLSER.IS", "KLSYN.IS", "KLYPV.IS", "KMPUR.IS", "KNFRT.IS", "KOCMT.IS", "KONKA.IS", "KONTR.IS",
-    "KONYA.IS", "KOPOL.IS", "KORDS.IS", "KOTON.IS", "KPEKS.IS", "KRDMA.IS", "KRDMB.IS", "KRDMD.IS", "KRGYO.IS",
-    "KRONT.IS", "KRPLS.IS", "KRSTL.IS", "KRTEK.IS", "KRVGD.IS", "KTLEV.IS", "KTSKR.IS", "KUTPO.IS", "KUVVA.IS",
-    "KUYAS.IS", "KZBGY.IS", "KZGYO.IS", "LIDER.IS", "LIDFA.IS", "LILAK.IS", "LINK.IS", "LKMNH.IS", "LMKDC.IS",
-    "LOGO.IS", "LRSHO.IS", "LUKSK.IS", "LXGYO.IS", "LYDHO.IS", "LYDYE.IS", "MAALT.IS", "MACKO.IS", "MAGEN.IS",
-    "MAKIM.IS", "MAKTK.IS", "MANAS.IS", "MARBL.IS", "MARMR.IS", "MARTI.IS", "MASFN.IS", "MAVI.IS", "MCARD.IS",
-    "MEDTR.IS", "MEGAP.IS", "MEGMT.IS", "MEKAG.IS", "MEPET.IS", "MERCN.IS", "MERIT.IS", "MERKO.IS", "METEN.IS",
-    "METRO.IS", "MEYSU.IS", "MGROS.IS", "MHRGY.IS", "MIATK.IS", "MMCAS.IS", "MNDRS.IS", "MNDTR.IS", "MOBTL.IS",
-    "MOGAN.IS", "MOPAS.IS", "MPARK.IS", "MRGYO.IS", "MRSHL.IS", "MSGYO.IS", "MTRKS.IS", "MTRYO.IS", "MZHLD.IS",
-    "NATEN.IS", "NETAS.IS", "NETCD.IS", "NETGL.IS", "NIBAS.IS", "NTGAZ.IS", "NTHOL.IS", "NUGYO.IS", "NUHCM.IS",
-    "OBAMS.IS", "OBASE.IS", "ODAS.IS", "ODINE.IS", "OFSYM.IS", "ONCSM.IS", "ONRYT.IS", "ORCAY.IS", "ORGE.IS",
-    "ORZAX.IS", "OSMEN.IS", "OSTIM.IS", "OTKAR.IS", "OTTO.IS", "OYAKC.IS", "OYAYO.IS", "OYLUM.IS", "OYYAT.IS",
-    "OZATD.IS", "OZGYO.IS", "OZKGY.IS", "OZRDN.IS", "OZSUB.IS", "OZYSR.IS", "PAGYO.IS", "PAHOL.IS", "PAMEL.IS",
-    "PAPIL.IS", "PARSN.IS", "PASEU.IS", "PATEK.IS", "PCILT.IS", "PEKGY.IS", "PENGD.IS", "PENTA.IS", "PETKM.IS",
-    "PETUN.IS", "PGSUS.IS", "PINSU.IS", "PKART.IS", "PKENT.IS", "PLTUR.IS", "PNLSN.IS", "PNSUT.IS", "POLHO.IS",
-    "POLTK.IS", "PRDGS.IS", "PRKAB.IS", "PRKME.IS", "PRZMA.IS", "PSDTC.IS", "PSGYO.IS", "QUAGR.IS", "QUICK.IS",
-    "RALYH.IS", "RAYSG.IS", "REEDR.IS", "RGYAS.IS", "RNPOL.IS", "RODRG.IS", "RTALB.IS", "RUBNS.IS", "RUZYE.IS",
-    "RYGYO.IS", "RYSAS.IS", "SAFKR.IS", "SAHOL.IS", "SAMAT.IS", "SANEL.IS", "SANFM.IS", "SANKO.IS", "SARAE.IS",
-    "SARKY.IS", "SASA.IS", "SAYAS.IS", "SDTTR.IS", "SEGMN.IS", "SEGYO.IS", "SEKFK.IS", "SEKUR.IS", "SELEC.IS",
-    "SELVA.IS", "SERNT.IS", "SEYKM.IS", "SILVR.IS", "SISE.IS", "SKBNK.IS", "SKTAS.IS", "SKYLP.IS", "SKYMD.IS",
-    "SMART.IS", "SMRTG.IS", "SMRVA.IS", "SNGYO.IS", "SNICA.IS", "SOHOE.IS", "SOKE.IS", "SOKM.IS", "SONME.IS",
-    "SRVGY.IS", "SSAAT.IS", "SUNTK.IS", "SURGY.IS", "SUWEN.IS", "SVGYO.IS", "TABGD.IS", "TARKM.IS", "TATEN.IS",
-    "TATGD.IS", "TAVHL.IS", "TBORG.IS", "TCELL.IS", "TCKRC.IS", "TDGYO.IS", "TEHOL.IS", "TEKTU.IS", "TERA.IS",
-    "TEZOL.IS", "TGSAS.IS", "THYAO.IS", "TKFEN.IS", "TKNKA.IS", "TKNSA.IS", "TLMAN.IS", "TMPOL.IS", "TMSN.IS",
-    "TNZTP.IS", "TOASO.IS", "TRALT.IS", "TRCAS.IS", "TRENJ.IS", "TRGYO.IS", "TRHOL.IS", "TRILC.IS", "TRMET.IS",
-    "TSGYO.IS", "TSKB.IS", "TSPOR.IS", "TTKOM.IS", "TTRAK.IS", "TUCLK.IS", "TUKAS.IS", "TUPRS.IS", "TUREX.IS",
-    "TURGG.IS", "TURSG.IS", "UCAYM.IS", "UFUK.IS", "ULAS.IS", "ULKER.IS", "ULUFA.IS", "ULUSE.IS", "ULUUN.IS",
-    "UNLU.IS", "USAK.IS", "USHOL.IS", "VAKBN.IS", "VAKFA.IS", "VAKFN.IS", "VAKKO.IS", "VANGD.IS", "VBTYZ.IS",
-    "VERTU.IS", "VERUS.IS", "VESBE.IS", "VESTL.IS", "VEYAS.IS", "VKFYO.IS", "VKGYO.IS", "VKING.IS", "VRGYO.IS",
-    "VSNMD.IS", "YAPRK.IS", "YATAS.IS", "YAYLA.IS", "YEOTK.IS", "YESIL.IS", "YGGYO.IS", "YIGIT.IS", "YKBNK.IS",
-    "YKSLN.IS", "YUNSA.IS", "YYAPI.IS", "YYLGD.IS", "ZEDUR.IS", "ZERGY.IS", "ZGYO.IS", "ZOREN.IS", "ZRGYO.IS",
+    # Yıldız Pazar (149)
+    "AAGYO.IS", "AEFES.IS", "AGESA.IS", "AGHOL.IS", "AHGAZ.IS", "AKBNK.IS", "AKCNS.IS", "AKFGY.IS", "AKFYE.IS",
+    "AKGRT.IS", "AKSA.IS", "AKSEN.IS", "AKSGY.IS", "ALARK.IS", "ALBRK.IS", "ALTNY.IS", "ANHYT.IS", "ANSGR.IS",
+    "ARASE.IS", "ARCLK.IS", "ARSAN.IS", "ASELS.IS", "ASTOR.IS", "ASUZU.IS", "ATAKP.IS", "AVPGY.IS", "AYDEM.IS",
+    "AYGAZ.IS", "BASGZ.IS", "BERA.IS", "BESLR.IS", "BIMAS.IS", "BINHO.IS", "BOBET.IS", "BRSAN.IS", "BRYAT.IS",
+    "BTCIM.IS", "BUCIM.IS", "CANTE.IS", "CCOLA.IS", "CIMSA.IS", "CVKMD.IS", "CWENE.IS", "DEVA.IS", "DOAS.IS",
+    "DOHOL.IS", "ECILC.IS", "ECZYT.IS", "EGEEN.IS", "EGGUB.IS", "EGPRO.IS", "EKGYO.IS", "ENERY.IS", "ENJSA.IS",
+    "ENKAI.IS", "ENTRA.IS", "EREGL.IS", "EUREN.IS", "FENER.IS", "FROTO.IS", "GARAN.IS", "GLRMK.IS", "GLYHO.IS",
+    "GOZDE.IS", "GRSEL.IS", "GUBRF.IS", "GWIND.IS", "HALKB.IS", "HEKTS.IS", "HLGYO.IS", "INDES.IS", "INVEO.IS",
+    "ISCTR.IS", "ISDMR.IS", "ISFIN.IS", "ISGYO.IS", "ISMEN.IS", "KARSN.IS", "KATMR.IS", "KAYSE.IS", "KBORU.IS",
+    "KCAER.IS", "KCHOL.IS", "KLGYO.IS", "KLKIM.IS", "KOPOL.IS", "KORDS.IS", "KRDMD.IS", "LILAK.IS", "LMKDC.IS",
+    "MASFN.IS", "MAVI.IS", "MGROS.IS", "MOBTL.IS", "MOPAS.IS", "MPARK.IS", "NTGAZ.IS", "NTHOL.IS", "NUHCM.IS",
+    "OBAMS.IS", "ODAS.IS", "OTKAR.IS", "OYAKC.IS", "OZKGY.IS", "PAHOL.IS", "PARSN.IS", "PETKM.IS", "PGSUS.IS",
+    "POLHO.IS", "RGYAS.IS", "RYGYO.IS", "RYSAS.IS", "SAHOL.IS", "SASA.IS", "SISE.IS", "SNGYO.IS", "SOKM.IS",
+    "TABGD.IS", "TAVHL.IS", "TCELL.IS", "TCKRC.IS", "THYAO.IS", "TKFEN.IS", "TMSN.IS", "TNZTP.IS", "TOASO.IS",
+    "TRALT.IS", "TRCAS.IS", "TRENJ.IS", "TRGYO.IS", "TRMET.IS", "TSKB.IS", "TTKOM.IS", "TTRAK.IS", "TUKAS.IS",
+    "TUPRS.IS", "TUREX.IS", "TURSG.IS", "ULKER.IS", "VAKBN.IS", "VAKFA.IS", "VAKFN.IS", "VAKKO.IS", "VESTL.IS",
+    "VKGYO.IS", "YGGYO.IS", "YKBNK.IS", "YYLGD.IS", "ZOREN.IS",
+    # Ana Pazar (389)
+    "A1CAP.IS", "A1YEN.IS", "ACSEL.IS", "ADEL.IS", "ADESE.IS", "ADGYO.IS", "AFYON.IS", "AGROT.IS", "AHSGY.IS",
+    "AKENR.IS", "AKFIS.IS", "AKHAN.IS", "AKMGY.IS", "AKSUE.IS", "ALBTN.IS", "ALCAR.IS", "ALCTL.IS", "ALFAS.IS",
+    "ALGYO.IS", "ALKA.IS", "ALKIM.IS", "ALKLC.IS", "ANELE.IS", "ANGEN.IS", "ARDYZ.IS", "ARENA.IS", "ARFYE.IS",
+    "ARMGD.IS", "ARTMS.IS", "ARZUM.IS", "ASGYO.IS", "ATATP.IS", "ATATR.IS", "AVGYO.IS", "AVHOL.IS", "AVOD.IS",
+    "AYCES.IS", "AYEN.IS", "AZTEK.IS", "BAGFS.IS", "BAHKM.IS", "BAKAB.IS", "BALSU.IS", "BANVT.IS", "BAYRK.IS",
+    "BEGYO.IS", "BESTE.IS", "BETAE.IS", "BEYAZ.IS", "BFREN.IS", "BIENY.IS", "BIGCH.IS", "BIGEN.IS", "BIGTK.IS",
+    "BINBN.IS", "BIOEN.IS", "BIZIM.IS", "BJKAS.IS", "BKRGY.IS", "BLCYT.IS", "BLUME.IS", "BMSCH.IS", "BMSTL.IS",
+    "BNTAS.IS", "BORLS.IS", "BORSK.IS", "BRISA.IS", "BRKVY.IS", "BRLSM.IS", "BSOKE.IS", "BULGS.IS", "BURCE.IS",
+    "BVSAN.IS", "BYDNR.IS", "CATES.IS", "CELHA.IS", "CEMAS.IS", "CEMTS.IS", "CEMZY.IS", "CEOEM.IS", "CGCAM.IS",
+    "CITAS.IS", "CLEBI.IS", "CMBTN.IS", "CONSE.IS", "CRFSA.IS", "CUSAN.IS", "DAGI.IS", "DAPGM.IS", "DARDL.IS",
+    "DCTTR.IS", "DENGE.IS", "DERHL.IS", "DERIM.IS", "DESA.IS", "DESPC.IS", "DGATE.IS", "DGNMO.IS", "DITAS.IS",
+    "DMRGD.IS", "DMSAS.IS", "DNISI.IS", "DOCO.IS", "DOFER.IS", "DOFRB.IS", "DSTKF.IS", "DUNYH.IS", "DURDO.IS",
+    "DURKN.IS", "DYOBY.IS", "DZGYO.IS", "EBEBK.IS", "ECOGR.IS", "EDATA.IS", "EDIP.IS", "EFOR.IS", "EGEGY.IS",
+    "EGEPO.IS", "EGSER.IS", "EKDMR.IS", "EKIM.IS", "EKOS.IS", "EKSUN.IS", "ELITE.IS", "EMKEL.IS", "EMPAE.IS",
+    "ENDAE.IS", "ENSRI.IS", "EPLAS.IS", "ERBOS.IS", "ERCB.IS", "ESCAR.IS", "ESCOM.IS", "ESEN.IS", "ETILR.IS",
+    "EUPWR.IS", "EYGYO.IS", "FADE.IS", "FLAP.IS", "FMIZP.IS", "FONET.IS", "FORMT.IS", "FORTE.IS", "FRIGO.IS",
+    "FRMPL.IS", "FZLGY.IS", "GARFA.IS", "GEDIK.IS", "GEDZA.IS", "GENIL.IS", "GENKM.IS", "GENTS.IS", "GEREL.IS",
+    "GESAN.IS", "GIPTA.IS", "GLCVY.IS", "GLRYH.IS", "GMTAS.IS", "GOKNR.IS", "GOLDA.IS", "GOLTS.IS", "GOODY.IS",
+    "GRTHO.IS", "GSDDE.IS", "GSDHO.IS", "GSRAY.IS", "GZNMI.IS", "HATSN.IS", "HDFGS.IS", "HEDEF.IS", "HKTM.IS",
+    "HOROZ.IS", "HRKET.IS", "HTTBT.IS", "HUNER.IS", "HURGZ.IS", "ICBCT.IS", "ICUGS.IS", "IEYHO.IS", "IHAAS.IS",
+    "IHGZT.IS", "IHLAS.IS", "IHLGM.IS", "IMASM.IS", "INFO.IS", "INGRM.IS", "INTEM.IS", "INTET.IS", "INVES.IS",
+    "ISGSY.IS", "ISKPL.IS", "ISSEN.IS", "ISVEA.IS", "ISYAT.IS", "IZENR.IS", "IZFAS.IS", "IZINV.IS", "IZMDC.IS",
+    "JANTS.IS", "KAPLM.IS", "KARCL.IS", "KAREL.IS", "KARTN.IS", "KFEIN.IS", "KGYO.IS", "KIMMR.IS", "KLMSN.IS",
+    "KLRHO.IS", "KLSER.IS", "KLSYN.IS", "KLYPV.IS", "KMPUR.IS", "KNFRT.IS", "KOCMT.IS", "KONKA.IS", "KONYA.IS",
+    "KOTON.IS", "KPEKS.IS", "KRDMA.IS", "KRDMB.IS", "KRGYO.IS", "KRONT.IS", "KRPLS.IS", "KRSTL.IS", "KRTEK.IS",
+    "KRVGD.IS", "KTLEV.IS", "KTSKR.IS", "KUTPO.IS", "KUYAS.IS", "KZBGY.IS", "KZGYO.IS", "LIDER.IS", "LIDFA.IS",
+    "LINK.IS", "LKMNH.IS", "LOGO.IS", "LRSHO.IS", "LUKSK.IS", "LXGYO.IS", "LYDHO.IS", "LYDYE.IS", "MAALT.IS",
+    "MACKO.IS", "MAGEN.IS", "MAKIM.IS", "MAKTK.IS", "MANAS.IS", "MARBL.IS", "MARMR.IS", "MARTI.IS", "MCARD.IS",
+    "MEDTR.IS", "MEGMT.IS", "MEKAG.IS", "MERCN.IS", "MERIT.IS", "MERKO.IS", "METEN.IS", "METRO.IS", "MEYSU.IS",
+    "MHRGY.IS", "MIATK.IS", "MNDRS.IS", "MNDTR.IS", "MOGAN.IS", "MRGYO.IS", "MRSHL.IS", "MSGYO.IS", "MTRKS.IS",
+    "NATEN.IS", "NETAS.IS", "NETCD.IS", "NETGL.IS", "NIBAS.IS", "NUGYO.IS", "OBASE.IS", "ODINE.IS", "OFSYM.IS",
+    "ONCSM.IS", "ONRYT.IS", "ORGE.IS", "ORZAX.IS", "OSMEN.IS", "OSTIM.IS", "OTTO.IS", "OYYAT.IS", "OZATD.IS",
+    "OZGYO.IS", "OZSUB.IS", "OZYSR.IS", "PAGYO.IS", "PAMEL.IS", "PAPIL.IS", "PASEU.IS", "PATEK.IS", "PCILT.IS",
+    "PENGD.IS", "PENTA.IS", "PETUN.IS", "PINSU.IS", "PKART.IS", "PKENT.IS", "PLTUR.IS", "PNLSN.IS", "PNSUT.IS",
+    "POLTK.IS", "PRDGS.IS", "PRKAB.IS", "PRKME.IS", "PSDTC.IS", "PSGYO.IS", "QUAGR.IS", "QUICK.IS", "RAYSG.IS",
+    "REEDR.IS", "RTALB.IS", "RUBNS.IS", "RUZYE.IS", "SAFKR.IS", "SANFM.IS", "SANKO.IS", "SARAE.IS", "SARKY.IS",
+    "SAYAS.IS", "SDTTR.IS", "SEGMN.IS", "SEGYO.IS", "SEKFK.IS", "SELEC.IS", "SELVA.IS", "SERNT.IS", "SKBNK.IS",
+    "SKTAS.IS", "SKYMD.IS", "SMART.IS", "SMRTG.IS", "SMRVA.IS", "SNICA.IS", "SOHOE.IS", "SOKE.IS", "SRVGY.IS",
+    "SSAAT.IS", "SUNTK.IS", "SURGY.IS", "SUWEN.IS", "SVGYO.IS", "TARKM.IS", "TATEN.IS", "TATGD.IS", "TBORG.IS",
+    "TEHOL.IS", "TEKTU.IS", "TEZOL.IS", "TGSAS.IS", "TKNKA.IS", "TKNSA.IS", "TLMAN.IS", "TMPOL.IS", "TSGYO.IS",
+    "TSPOR.IS", "TURGG.IS", "UCAYM.IS", "UFUK.IS", "ULUFA.IS", "ULUSE.IS", "ULUUN.IS", "UNLU.IS", "USHOL.IS",
+    "VBTYZ.IS", "VERTU.IS", "VERUS.IS", "VESBE.IS", "VEYAS.IS", "VKING.IS", "VRGYO.IS", "VSNMD.IS", "YAPRK.IS",
+    "YATAS.IS", "YAYLA.IS", "YEOTK.IS", "YESIL.IS", "YIGIT.IS", "YKSLN.IS", "YUNSA.IS", "ZEDUR.IS", "ZERGY.IS",
+    "ZGYO.IS", "ZRGYO.IS",
+    # Alt Pazar (47)
+    "AGYO.IS", "AKYHO.IS", "ATAGY.IS", "ATLAS.IS", "AVTUR.IS", "BOSSA.IS", "BRKSN.IS", "BURVA.IS", "COSMO.IS",
+    "CRDFA.IS", "DGGYO.IS", "DOGUB.IS", "DOKTA.IS", "ERSU.IS", "ETYAT.IS", "EUKYO.IS", "EUYO.IS", "GLBMD.IS",
+    "GRNYO.IS", "HATEK.IS", "HUBVC.IS", "IDGYO.IS", "IHEVA.IS", "IHYAY.IS", "ISATR.IS", "ISBTR.IS", "ISKUR.IS",
+    "KUVVA.IS", "MEPET.IS", "MTRYO.IS", "MZHLD.IS", "ORCAY.IS", "OYAYO.IS", "OYLUM.IS", "OZRDN.IS", "RNPOL.IS",
+    "RODRG.IS", "SAMAT.IS", "SANEL.IS", "SEYKM.IS", "SILVR.IS", "SKYLP.IS", "SONME.IS", "TDGYO.IS", "ULAS.IS",
+    "VANGD.IS", "VKFYO.IS",
+    # Yakın İzleme Pazarı (27)
+    "ALVES.IS", "ATEKS.IS", "ATSYH.IS", "BARMA.IS", "BRKO.IS", "BRMEN.IS", "CASA.IS", "DIRIT.IS", "EKIZ.IS",
+    "EMNIS.IS", "EUHOL.IS", "GATEG.IS", "GUNDG.IS", "KERVN.IS", "KONTR.IS", "MEGAP.IS", "MMCAS.IS", "PEKGY.IS",
+    "PRZMA.IS", "RALYH.IS", "SEKUR.IS", "TERA.IS", "TRHOL.IS", "TRILC.IS", "TUCLK.IS", "USAK.IS", "YYAPI.IS",
+    # Piyasa Öncesi İşlem Platformu (19)
+    "AYES.IS", "BALAT.IS", "BASCM.IS", "CMENT.IS", "ENPRA.IS", "INTEK.IS", "ISBIR.IS", "KENT.IS", "KLNMA.IS",
+    "KSTUR.IS", "ORMA.IS", "QNBFK.IS", "QNBTR.IS", "SNPAM.IS", "SODSN.IS", "SUMAS.IS", "UMPAS.IS", "YBTAS.IS",
+    "YONGA.IS",
 ]))
 
 
-# ================= VERİ SAĞLAYICI =================
+# =========================================================================
+# 🔌 MADDE 1: VERİ SAĞLAYICI KATMANI (DATA PROVIDER)
+# =========================================================================
 class YFinanceMarketDataProvider:
-  def __init__(self, max_retries=3):
+  """Veri çekme, temizleme ve anlık fiyat işlemlerini izole eden sağlayıcı katmanı."""
+
+  def __init__(self, max_retries=4):
     self.max_retries = max_retries
 
   def download_batch(self, chunk, interval, period):
     for attempt in range(1, self.max_retries + 1):
       try:
-        df_all = yf.download(chunk, period=period, interval=interval, group_by="ticker",
-                             progress=False, threads=INDIRME_THREAD)
+        df_all = yf.download(
+            chunk,
+            period=period,
+            interval=interval,
+            group_by="ticker",
+            progress=False,
+            threads=False,
+        )
         if df_all is not None and not df_all.empty:
           return df_all
       except Exception as e:
         print(f"  [Uyarı] İndirme hatası ({interval}, Deneme {attempt}/{self.max_retries}): {e}")
-      if attempt < self.max_retries:
         time.sleep(2 * attempt)
     return pd.DataFrame()
 
@@ -113,12 +137,21 @@ class YFinanceMarketDataProvider:
     try:
       if df_all is None or df_all.empty:
         return pd.DataFrame()
+
       sub_df = pd.DataFrame()
       if isinstance(df_all.columns, pd.MultiIndex):
-        if clean_ticker in df_all.columns.get_level_values(0):
+        if clean_ticker in df_all.columns.levels[0]:
           sub_df = df_all[clean_ticker].dropna(how="all")
+        else:
+          cols = [col for col in df_all.columns if isinstance(col, tuple) and clean_ticker in col]
+          if cols:
+            sub_df = df_all.xs(clean_ticker, level=0, axis=1).dropna(how="all")
       elif len(chunk) == 1:
         sub_df = df_all.copy()
+
+      if not sub_df.empty and isinstance(sub_df.columns, pd.MultiIndex):
+        sub_df.columns = sub_df.columns.get_level_values(0)
+
       return sub_df
     except Exception as e:
       print(f"  [Uyarı] Veri ayrıştırma hatası ({clean_ticker}): {e}")
@@ -126,214 +159,423 @@ class YFinanceMarketDataProvider:
 
   def fetch_chunk_bundle(self, chunk_idx, total_chunks, chunk):
     print(f"Grup {chunk_idx}/{total_chunks} verileri indiriliyor ({len(chunk)} hisse)...")
-    return (self.download_batch(chunk, "1h", "1mo"),
-            self.download_batch(chunk, "15m", "7d"))
+    df_1h_all = self.download_batch(chunk, "1h", "1mo")
+    df_15m_all = self.download_batch(chunk, "15m", "7d")
+    return chunk_idx, chunk, df_1h_all, df_15m_all
 
   def get_live_price(self, clean_ticker, fallback_price):
     try:
-      price = yf.Ticker(clean_ticker).fast_info["lastPrice"]
-      if price is not None and not math.isnan(float(price)) and float(price) > 0:
-        return float(price)
+      live_tk = yf.Ticker(clean_ticker)
+      live_price = live_tk.fast_info["lastPrice"]
+      if live_price is not None and not math.isnan(float(live_price)) and float(live_price) > 0:
+        return float(live_price)
     except Exception:
       pass
     return fallback_price
 
 
+# =========================================================================
+# ⚡ MADDE 3: ÖN ELEME (FAST PRE-FILTER)
+# =========================================================================
+def son_bos_mumu_at(df):
+  """Yahoo'nun hacmi henüz 0/NaN gelen son mumunu atar; hisse komple atlanmasın."""
+  if df is None or len(df) < 2 or "Volume" not in df.columns:
+    return df
+  son = df["Volume"].iloc[-1]
+  if pd.isna(son) or son <= 0:
+    return df.iloc[:-1]
+  return df
+
+
+def mum_zamani(df):
+  """Son mumun başlangıcını UTC olarak döndürür."""
+  ts = pd.Timestamp(df.index[-1])
+  return ts.tz_localize("UTC") if ts.tzinfo is None else ts.tz_convert("UTC")
+
+
+def veri_bugunun_mu(df, simdi=None):
+  """Dünden kalan mumlardan sabah bayat sinyal üretilmesini engeller."""
+  simdi = simdi or datetime.now(TZ_TR)
+  return mum_zamani(df).tz_convert(TZ_TR).date() == simdi.date()
+
+
+def hacim_carpani_1h(df, simdi=None):
+  """Kapanmamış 1 saatlik mumun hacmini tam saate oranlayan çarpan (1.0 - 4.0)."""
+  simdi = pd.Timestamp(simdi or datetime.now(TZ_TR)).tz_convert("UTC")
+  gecen_dk = (simdi - mum_zamani(df)).total_seconds() / 60 - VERI_GECIKME_DK
+  return 60.0 / min(60.0, max(float(MIN_GECEN_DK), gecen_dk))
+
+
 def passes_fast_prefilter(df, min_bars=40):
+  """Ağır indikatör hesaplamalarına girmeden önce bar sayısı, NaN ve sıfır hacim kontrolü yapar."""
   if df is None or df.empty or len(df) < min_bars:
     return False
-  c, v = df["Close"].iloc[-1], df["Volume"].iloc[-1]
-  return not (pd.isna(c) or pd.isna(v) or c <= 0 or v <= 0)
+  last_close = df["Close"].iloc[-1]
+  last_vol = df["Volume"].iloc[-1]
+  if pd.isna(last_close) or pd.isna(last_vol) or last_close <= 0 or last_vol <= 0:
+    return False
+  return True
 
 
-def tahmini_rvol(df, bar_dakika):
-  """Yarım mumun hacmini, geçen süreye göre beklenen hacimle kıyaslar."""
-  ort = df["Volume"].iloc[-21:-1].mean()
-  if not ort > 0:
-    return 0.0
-  gecen = (pd.Timestamp.now(tz=df.index.tz) - df.index[-1]).total_seconds() / 60 - VERI_GECIKMESI_DK
-  oran = min(max(gecen / bar_dakika, 0.33), 1.0)
-  return float(df["Volume"].iloc[-1] / (ort * oran))
-
-
-# ================= İNDİKATÖRLER =================
+# =========================================================================
+# 📐 MADDE 4: VEKTÖREL İNDİKATÖR HESAPLAMA VE ZAMAN DİLİMİ BAZLI TEK SEFERLİK ÖNBELLEK
+# =========================================================================
 def _fast_wma_np(values, period):
   weights = np.arange(1, period + 1, dtype=float)
-  out = np.full(len(values), np.nan)
-  if len(values) >= period:
-    windows = np.lib.stride_tricks.sliding_window_view(values, period)
-    out[period - 1:] = np.dot(windows, weights) / weights.sum()
+  weight_sum = weights.sum()
+  out = np.full(len(values), np.nan, dtype=float)
+  if len(values) < period:
+    return out
+  windows = np.lib.stride_tricks.sliding_window_view(values, period)
+  out[period - 1:] = np.dot(windows, weights) / weight_sum
   return out
 
 
 def calculate_hma(series, period=20):
-  if len(series) < period:
+  try:
+    if not isinstance(series, pd.Series) or len(series) < period:
+      return pd.Series(dtype=float)
+    half_per = period // 2
+    sqrt_per = int(np.sqrt(period))
+    vals = series.to_numpy(dtype=float)
+    wma_half = _fast_wma_np(vals, half_per)
+    wma_full = _fast_wma_np(vals, period)
+    raw_hma = 2.0 * wma_half - wma_full
+    hma_vals = _fast_wma_np(raw_hma, sqrt_per)
+    return pd.Series(hma_vals, index=series.index)
+  except Exception:
     return pd.Series(dtype=float)
-  vals = series.to_numpy(dtype=float)
-  raw = 2.0 * _fast_wma_np(vals, period // 2) - _fast_wma_np(vals, period)
-  return pd.Series(_fast_wma_np(raw, int(np.sqrt(period))), index=series.index)
 
 
 def calculate_mfi(high, low, close, volume, period=14):
-  tp = (high + low + close) / 3
-  rmf = tp * volume
-  d = tp.diff()
-  pos = rmf.where(d > 0, 0).rolling(period).sum()
-  neg = rmf.where(d < 0, 0).rolling(period).sum()
-  return 100 - (100 / (1 + pos / (neg + 1e-10)))
+  try:
+    tp = (high + low + close) / 3
+    rmf = tp * volume
+    delta_tp = tp.diff()
+    pos_flow = rmf.where(delta_tp > 0, 0).rolling(period).sum()
+    neg_flow = rmf.where(delta_tp < 0, 0).rolling(period).sum()
+    mfi = 100 - (100 / (1 + pos_flow / (neg_flow + 1e-10)))
+    return mfi
+  except Exception:
+    return pd.Series(50.0, index=close.index)
 
 
 def calculate_cmf(high, low, close, volume, period=20):
-  mult = ((close - low) - (high - close)) / (high - low + 1e-10)
-  return (mult * volume).rolling(period).sum() / (volume.rolling(period).sum() + 1e-10)
+  try:
+    mf_multiplier = ((close - low) - (high - close)) / (high - low + 1e-10)
+    mf_volume = mf_multiplier * volume
+    cmf = mf_volume.rolling(period).sum() / (volume.rolling(period).sum() + 1e-10)
+    return cmf
+  except Exception:
+    return pd.Series(0.0, index=close.index)
 
 
 def get_wave_position(df):
-  high, low, close = df["High"].values, df["Low"].values, df["Close"].values
-  n = min(34, len(high))
-  hi, lo = np.max(high[-n:]), np.min(low[-n:])
-  if hi == lo:
+  try:
+    close = df["Close"].values
+    high = df["High"].values
+    low = df["Low"].values
+    wave_sequence = [4, 8, 5, 8, 9]
+    total_cycle = sum(wave_sequence)
+    if len(high) < total_cycle:
+      total_cycle = len(high)
+    recent_high = np.max(high[-total_cycle:])
+    recent_low = np.min(low[-total_cycle:])
+    margin_range = recent_high - recent_low
+    if margin_range == 0:
+      return 50.0
+    current_close = close[-1]
+    pos = ((current_close - recent_low) / margin_range) * 100
+    return max(0.0, min(100.0, pos))
+  except Exception:
     return 50.0
-  return max(0.0, min(100.0, (close[-1] - lo) / (hi - lo) * 100))
 
 
 def check_wave_margins(df, lookback=3, threshold_multiplier=0.80):
-  close, high, low = df["Close"].values, df["High"].values, df["Low"].values
-  if len(close) < 35 or np.isnan(close[-1]):
+  try:
+    close = df["Close"].values
+    high = df["High"].values
+    low = df["Low"].values
+
+    if len(close) < 35 or np.isnan(close[-1]):
+      return False, 50.0
+
+    wave_sequence = [4, 8, 5, 8, 9]
+    total_cycle = sum(wave_sequence)
+
+    recent_high = np.max(high[-total_cycle:])
+    recent_low = np.min(low[-total_cycle:])
+    margin_range = recent_high - recent_low
+
+    current_pos = get_wave_position(df)
+
+    if margin_range == 0:
+      return False, current_pos
+
+    upper_margin_threshold = recent_low + (margin_range * threshold_multiplier)
+
+    triggered = False
+    for i in range(-lookback, 0):
+      if i - 1 < -len(close):
+        continue
+      prev_p = close[i - 1]
+      curr_p = close[i]
+      if prev_p <= upper_margin_threshold and curr_p > upper_margin_threshold:
+        triggered = True
+        break
+
+    return triggered, current_pos
+  except Exception:
     return False, 50.0
-  hi, lo = np.max(high[-34:]), np.min(low[-34:])
-  pos = get_wave_position(df)
-  if hi == lo:
-    return False, pos
-  esik = lo + (hi - lo) * threshold_multiplier
-  triggered = any(close[i - 1] <= esik and close[i] > esik for i in range(-lookback, 0))
-  return triggered, pos
 
 
-def scan_mum_uclu(ind):
-  """Yutan Boğa + Sabah Yıldızı + Boğa Harami."""
-  if ind is None or len(ind["close"]) < 4:
-    return False, ""
-  o = ind["open"].to_numpy(dtype=float)
-  c = ind["close"].to_numpy(dtype=float)
-  if np.isnan(o[-3:]).any() or np.isnan(c[-3:]).any():
-    return False, ""
-  etiketler = []
-  if (o[-2] > c[-2] * 1.002 and c[-1] > o[-1] and o[-1] <= c[-2] * 1.001
-      and c[-1] >= o[-2] and (c[-1] - o[-1]) > (o[-2] - c[-2]) * 1.2):
-    etiketler.append("Yutan Boğa")
-  if (o[-3] > c[-3] * 1.003 and abs(o[-2] - c[-2]) < (o[-3] - c[-3]) * 0.3
-      and c[-1] > o[-1] and c[-1] > (o[-3] + c[-3]) / 2.0):
-    etiketler.append("Sabah Yıldızı")
-  if (o[-2] > c[-2] * 1.003 and c[-1] > o[-1] and o[-1] > c[-2]
-      and c[-1] < o[-2] and (o[-2] - c[-2]) > (c[-1] - o[-1]) * 2.0):
-    etiketler.append("Boğa Harami")
-  return bool(etiketler), "+".join(etiketler)
+def build_1h_indicators(df_1h):
+  """1 saatlik zaman dilimi indikatörlerini tek seferde hesaplar (15m ile karışmaz)."""
+  close_1h = df_1h["Close"]
+  high_1h = df_1h["High"]
+  low_1h = df_1h["Low"]
+  volume_1h = df_1h["Volume"]
 
+  delta_1h = close_1h.diff()
+  gain_1h = (delta_1h.where(delta_1h > 0, 0)).rolling(14).mean()
+  loss_1h = (-delta_1h.where(delta_1h < 0, 0)).rolling(14).mean()
+  rs_1h = gain_1h / (loss_1h + 1e-10)
+  rsi_1h = (100 - (100 / (1 + rs_1h))).iloc[-1]
 
-def _ortak_indikatorler(df):
-  o, h, l, c, v = df["Open"], df["High"], df["Low"], df["Close"], df["Volume"]
-  delta = c.diff()
-  gain = delta.where(delta > 0, 0).rolling(14).mean()
-  loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
-  rsi = (100 - (100 / (1 + gain / (loss + 1e-10)))).iloc[-1]
-  mfi_ser = calculate_mfi(h, l, c, v, 14)
-  up, down = h.diff(), -l.diff()
-  plus_dm = up.where((up > down) & (up > 0), 0)
-  minus_dm = down.where((down > up) & (down > 0), 0)
-  tr = pd.concat([h - l, (h - c.shift(1)).abs(), (l - c.shift(1)).abs()], axis=1).max(axis=1)
-  tr_sum = tr.rolling(14).sum() + 1e-10
-  plus_di = 100 * (plus_dm.rolling(14).sum() / tr_sum)
-  minus_di = 100 * (minus_dm.rolling(14).sum() / tr_sum)
-  rvol = (v / v.rolling(20).mean()).iloc[-1]
-  breakout, konum = check_wave_margins(df)
-  hma20 = calculate_hma(c, 20)
+  mfi_ser_1h = calculate_mfi(high_1h, low_1h, close_1h, volume_1h, 14)
+  mfi_1h = mfi_ser_1h.iloc[-1]
+
+  up_move_1h = high_1h.diff()
+  down_move_1h = -low_1h.diff()
+  plus_dm_1h = up_move_1h.where((up_move_1h > down_move_1h) & (up_move_1h > 0), 0)
+  minus_dm_1h = down_move_1h.where((down_move_1h > up_move_1h) & (down_move_1h > 0), 0)
+  tr_1h = pd.concat(
+      [high_1h - low_1h, (high_1h - close_1h.shift(1)).abs(), (low_1h - close_1h.shift(1)).abs()],
+      axis=1,
+  ).max(axis=1)
+
+  tr_sum_1h = tr_1h.rolling(14).sum() + 1e-10
+  plus_di_ser_1h = 100 * (plus_dm_1h.rolling(14).sum() / tr_sum_1h)
+  minus_di_ser_1h = 100 * (minus_dm_1h.rolling(14).sum() / tr_sum_1h)
+
+  plus_di_1h = plus_di_ser_1h.iloc[-1]
+  minus_di_1h = minus_di_ser_1h.iloc[-1]
+
+  rvol_1h = (volume_1h / volume_1h.rolling(20).mean()).iloc[-1]
+  # Kapanmamış mum: hacmi tam saate oranla, önceki 20 mumun ortalamasıyla kıyasla
+  rvol_tahmini_1h = (
+      volume_1h.iloc[-1] * hacim_carpani_1h(df_1h) / (volume_1h.iloc[-21:-1].mean() + 1e-10)
+  )
+  wave_breakout_1h, konum_1h = check_wave_margins(df_1h, lookback=LOOKBACK_1H, threshold_multiplier=0.80)
+
+  hma20_1h = calculate_hma(close_1h, 20)
+  hma20_1h_curr = hma20_1h.iloc[-1] if not hma20_1h.empty else np.nan
+
+  wave_sequence = [4, 8, 5, 8, 9]
+  total_cycle = sum(wave_sequence)
+  recent_high_1h = high_1h.iloc[-total_cycle:].max()
+  recent_low_1h = low_1h.iloc[-total_cycle:].min()
+  margin_range_1h = recent_high_1h - recent_low_1h
+  efficiency_1h = margin_range_1h / (rvol_1h + 1e-5)
+
   return {
-      "open": o, "close": c, "high": h, "low": l, "volume": v,
-      "close_curr": c.iloc[-1], "rsi": rsi,
-      "mfi_ser": mfi_ser, "mfi": mfi_ser.iloc[-1],
-      "plus_di_ser": plus_di, "minus_di_ser": minus_di,
-      "plus_di": plus_di.iloc[-1], "minus_di": minus_di.iloc[-1],
-      "rvol": rvol, "konum": konum, "breakout": breakout,
-      "hma20": hma20, "hma20_curr": hma20.iloc[-1] if not hma20.empty else np.nan,
-      "range34": h.iloc[-34:].max() - l.iloc[-34:].min(),
-      "son_mum": df.index[-1],
+      "close": close_1h,
+      "high": high_1h,
+      "low": low_1h,
+      "volume": volume_1h,
+      "close_curr": close_1h.iloc[-1],
+      "rsi": rsi_1h,
+      "mfi_ser": mfi_ser_1h,
+      "mfi": mfi_1h,
+      "plus_di_ser": plus_di_ser_1h,
+      "minus_di_ser": minus_di_ser_1h,
+      "plus_di": plus_di_1h,
+      "minus_di": minus_di_1h,
+      "rvol": rvol_1h,
+      "rvol_tahmini": rvol_tahmini_1h,
+      "wave_breakout": wave_breakout_1h,
+      "konum": konum_1h,
+      "hma20": hma20_1h,
+      "hma20_curr": hma20_1h_curr,
+      "efficiency": efficiency_1h,
   }
 
 
-def build_1h_indicators(df):
-  ind = _ortak_indikatorler(df)
-  ind["rvol_tahmini"] = tahmini_rvol(df, 60)
-  ind["efficiency"] = ind["range34"] / (ind["rvol"] + 1e-5)
-  return ind
+def build_15m_indicators(df_15m):
+  """15 dakikalık zaman dilimi indikatörlerini tek seferde hesaplar (1h ile karışmaz)."""
+  close_15m = df_15m["Close"]
+  high_15m = df_15m["High"]
+  low_15m = df_15m["Low"]
+  volume_15m = df_15m["Volume"]
+
+  delta_15m = close_15m.diff()
+  gain_15m = (delta_15m.where(delta_15m > 0, 0)).rolling(14).mean()
+  loss_15m = (-delta_15m.where(delta_15m < 0, 0)).rolling(14).mean()
+  rs_15m = gain_15m / (loss_15m + 1e-10)
+  rsi_15m = (100 - (100 / (1 + rs_15m))).iloc[-1]
+
+  mfi_ser_15m = calculate_mfi(high_15m, low_15m, close_15m, volume_15m, 14)
+  mfi_15m = mfi_ser_15m.iloc[-1]
+
+  rvol_ser_15m = volume_15m / volume_15m.rolling(window=20).mean()
+  rvol_15m = rvol_ser_15m.iloc[-1] if not pd.isna(rvol_ser_15m.iloc[-1]) else 1.0
+
+  up_move_15m = high_15m.diff()
+  down_move_15m = -low_15m.diff()
+  plus_dm_15m = up_move_15m.where((up_move_15m > down_move_15m) & (up_move_15m > 0), 0)
+  minus_dm_15m = down_move_15m.where((down_move_15m > up_move_15m) & (down_move_15m > 0), 0)
+  tr_15m = pd.concat(
+      [high_15m - low_15m, (high_15m - close_15m.shift()).abs(), (low_15m - close_15m.shift()).abs()],
+      axis=1,
+  ).max(axis=1)
+
+  tr_sum_15m = tr_15m.rolling(14).sum() + 1e-10
+  plus_di_ser_15m = 100 * (plus_dm_15m.rolling(14).sum() / tr_sum_15m)
+  minus_di_ser_15m = 100 * (minus_dm_15m.rolling(14).sum() / tr_sum_15m)
+  plus_di_15m = plus_di_ser_15m.iloc[-1]
+  minus_di_15m = minus_di_ser_15m.iloc[-1]
+
+  cmf_15m = calculate_cmf(high_15m, low_15m, close_15m, volume_15m, 20)
+  son_cmf = cmf_15m.iloc[-1]
+
+  hma5_15m = calculate_hma(close_15m, 5)
+  hma9_15m = calculate_hma(close_15m, 9)
+  hma20_15m = calculate_hma(close_15m, 20)
+  hma20_15m_curr = hma20_15m.iloc[-1] if not hma20_15m.empty else np.nan
+
+  tenkan_9 = (high_15m.rolling(9).max() + low_15m.rolling(9).min()) / 2
+  kijun_26 = (high_15m.rolling(26).max() + low_15m.rolling(26).min()) / 2
+  senkou_span_a = (tenkan_9 + kijun_26) / 2
+  senkou_span_b = (high_15m.rolling(52).max() + low_15m.rolling(52).min()) / 2
+
+  wave_triggered_15m, konum_15m = check_wave_margins(df_15m, lookback=3, threshold_multiplier=0.80)
+
+  wave_sequence = [4, 8, 5, 8, 9]
+  total_cycle = sum(wave_sequence)
+  recent_high_15m = high_15m.iloc[-total_cycle:].max()
+  recent_low_15m = low_15m.iloc[-total_cycle:].min()
+  margin_range_15m = recent_high_15m - recent_low_15m
+  rvol_eff_curr = rvol_15m if rvol_15m > 0 else 1e-5
+  wave_efficiency_15m = margin_range_15m / rvol_eff_curr
+
+  return {
+      "close": close_15m,
+      "high": high_15m,
+      "low": low_15m,
+      "volume": volume_15m,
+      "close_curr": close_15m.iloc[-1],
+      "rsi": rsi_15m,
+      "mfi_ser": mfi_ser_15m,
+      "mfi": mfi_15m,
+      "rvol": rvol_15m,
+      "plus_di_ser": plus_di_ser_15m,
+      "minus_di_ser": minus_di_ser_15m,
+      "plus_di": plus_di_15m,
+      "minus_di": minus_di_15m,
+      "cmf": son_cmf,
+      "hma5": hma5_15m,
+      "hma9": hma9_15m,
+      "hma20": hma20_15m,
+      "hma20_curr": hma20_15m_curr,
+      "span_a": senkou_span_a,
+      "span_b": senkou_span_b,
+      "wave_triggered": wave_triggered_15m,
+      "konum": konum_15m,
+      "wave_efficiency": wave_efficiency_15m,
+  }
 
 
-def build_15m_indicators(df):
-  ind = _ortak_indikatorler(df)
-  h, l, c = ind["high"], ind["low"], ind["close"]
-  if pd.isna(ind["rvol"]):
-    ind["rvol"] = 1.0
-  ind["rvol_tahmini"] = tahmini_rvol(df, 15)
-  ind["cmf"] = calculate_cmf(h, l, c, ind["volume"], 20).iloc[-1]
-  ind["hma9"] = calculate_hma(c, 9)
-  tenkan = (h.rolling(9).max() + l.rolling(9).min()) / 2
-  kijun = (h.rolling(26).max() + l.rolling(26).min()) / 2
-  ind["span_a"] = (tenkan + kijun) / 2
-  ind["span_b"] = (h.rolling(52).max() + l.rolling(52).min()) / 2
-  return ind
-
-
-def scan_cekirge(i15, i1h):
+# =========================================================================
+# 🌿 ÇEKİRGE STRATEJİSİ (Ön Hesaplanmış 15m + 1h İndikatörleri Kullanır)
+# =========================================================================
+def scan_cekirge(ind_15m, ind_1h):
   try:
-    if i15 is None or i1h is None or pd.isna(i1h["hma20_curr"]):
+    if ind_15m is None or ind_1h is None:
       return False
-    if not (i1h["efficiency"] > 0.35 and i1h["plus_di"] > 25.0 and i1h["close_curr"] > i1h["hma20_curr"]):
+
+    hma20_1h = ind_1h["hma20"]
+    if hma20_1h.empty or pd.isna(ind_1h["hma20_curr"]):
       return False
-    c, h, l = i15["close"], i15["high"], i15["low"]
-    mfi_sarti = (i15["mfi_ser"].iloc[-12:] > 60.0).any()
-    lowest, highest = l.rolling(14).min(), h.rolling(14).max()
-    k = 100 * (c - lowest) / (highest - lowest + 1e-10)
-    stoch = k.iloc[-1] <= 25.0 or k.iloc[-1] > k.iloc[-2]
-    hma9, a, b = i15["hma9"], i15["span_a"], i15["span_b"]
-    if len(hma9) < 2:
+
+    makro_onay = (
+        (ind_1h["efficiency"] > 0.35)
+        and (ind_1h["plus_di"] > 25.0)
+        and (ind_1h["close_curr"] > ind_1h["hma20_curr"])
+    )
+    if not makro_onay:
       return False
-    hma_ustu = hma9.iloc[-1] > a.iloc[-1]
-    kalinlik = (a - b).abs()
-    daralan = kalinlik.iloc[-1] < kalinlik.rolling(20).mean().iloc[-1]
-    sma, std = c.rolling(20).mean(), c.rolling(20).std()
-    width = (4 * std) / (sma + 1e-10)
-    squeeze = width.iloc[-1] < width.rolling(20).mean().iloc[-1]
-    orta_ustu = c.iloc[-1] >= sma.iloc[-1]
-    return bool((squeeze or orta_ustu or daralan) and hma_ustu and mfi_sarti and stoch)
+
+    close_15m = ind_15m["close"]
+    high_15m = ind_15m["high"]
+    low_15m = ind_15m["low"]
+    mfi_15m = ind_15m["mfi_ser"]
+
+    mfi_60_sarti = (mfi_15m.iloc[-12:] > 60.0).any()
+
+    lowest_k = low_15m.rolling(14).min()
+    highest_k = high_15m.rolling(14).max()
+    stoch_k = 100 * (close_15m - lowest_k) / (highest_k - lowest_k + 1e-10)
+    stoch_esnek = (stoch_k.iloc[-1] <= 25.0) or (stoch_k.iloc[-1] > stoch_k.iloc[-2])
+
+    hma9_15m = ind_15m["hma9"]
+    if hma9_15m.empty or len(hma9_15m) < 2:
+      return False
+
+    span_a = ind_15m["span_a"]
+    span_b = ind_15m["span_b"]
+
+    hma_span_a = (
+        (hma9_15m.iloc[-2] <= span_a.iloc[-2] and hma9_15m.iloc[-1] > span_a.iloc[-1])
+        or (hma9_15m.iloc[-1] > span_a.iloc[-1])
+    )
+
+    bulut_kalinligi = (span_a - span_b).abs()
+    daralan_bulut = bulut_kalinligi.iloc[-1] < bulut_kalinligi.rolling(20).mean().iloc[-1]
+
+    sma20 = close_15m.rolling(20).mean()
+    std20 = close_15m.rolling(20).std()
+    band_width = ((sma20 + (std20 * 2)) - (sma20 - (std20 * 2))) / (sma20 + 1e-10)
+    bb_squeeze = band_width.iloc[-1] < band_width.rolling(20).mean().iloc[-1]
+    bb_orta_ustu = close_15m.iloc[-1] >= sma20.iloc[-1]
+
+    mikro_tetik = (bb_squeeze or bb_orta_ustu or daralan_bulut) and hma_span_a and mfi_60_sarti and stoch_esnek
+    return makro_onay and mikro_tetik
   except Exception as e:
     print(f"  [Hata] scan_cekirge: {e}")
     return False
 
 
-# ================= HAFIZA, ZAMAN, BİLDİRİM =================
 def hafiza_yukle():
-  data = {}
+  hafiza = {"kayitlar": {}}
   if os.path.exists(MERKEZI_HAFIZA_DOSYASI):
     try:
-      with open(MERKEZI_HAFIZA_DOSYASI) as f:
+      with open(MERKEZI_HAFIZA_DOSYASI, "r") as f:
         data = json.load(f)
+        if isinstance(data, dict):
+          if "kayitlar" in data:
+            hafiza = data
+          else:
+            hafiza = {"kayitlar": data}
     except Exception:
-      data = {}
-  if not isinstance(data, dict):
-    data = {}
-  kayitlar = data.get("kayitlar", data)
-  sinir = time.time() - 10 * 24 * 3600
-  temiz = {}
-  for kural, hisseler in kayitlar.items():
-    temiz[kural] = {}
-    if not isinstance(hisseler, dict):
-      continue
-    for hisse, d in hisseler.items():
-      if not isinstance(d, dict):
-        d = {"zaman": d, "ilk_fiyat": 0.0, "tekrar_sayisi": 1}
-      if max(d.get("zaman", 0), d.get("son_bildirim", 0)) >= sinir:
-        temiz[kural][hisse] = d
-  return {"kayitlar": temiz}
+      hafiza = {"kayitlar": {}}
+
+  simdi_epoch = time.time()
+  on_gun_sn = 10 * 24 * 3600
+  temiz_kayitlar = {}
+
+  for kural, hisseler in hafiza.get("kayitlar", {}).items():
+    temiz_kayitlar[kural] = {}
+    if isinstance(hisseler, dict):
+      for hisse, detay in hisseler.items():
+        zaman = detay.get("zaman", 0) if isinstance(detay, dict) else detay
+        if simdi_epoch - zaman <= on_gun_sn:
+          temiz_kayitlar[kural][hisse] = (
+              detay
+              if isinstance(detay, dict)
+              else {"zaman": zaman, "ilk_fiyat": 0.0, "tekrar_sayisi": 1}
+          )
+
+  return {"kayitlar": temiz_kayitlar}
 
 
 def hafiza_kaydet(hafiza):
@@ -344,166 +586,384 @@ def hafiza_kaydet(hafiza):
 def piyasa_zaman_kontrolu():
   if os.environ.get("FORCE_RUN", "false").lower() == "true":
     return True
+
   simdi = datetime.now(TZ_TR)
   if simdi.weekday() >= 5:
     return False
-  return (9, 30) <= (simdi.hour, simdi.minute) <= (18, 35)
+
+  baslangic = simdi.replace(hour=9, minute=30, second=0, microsecond=0)
+  bitis = simdi.replace(hour=18, minute=35, second=0, microsecond=0)
+
+  if baslangic <= simdi <= bitis:
+    return True
+  return False
 
 
-def send_ntfy(message, baslik):
-  try:
-    safe = baslik.encode("ascii", "ignore").decode("ascii")
-    res = requests.post(NTFY_URL, data=message.encode("utf-8"),
-                        headers={"Title": safe, "Priority": "high"}, timeout=10)
-    print(f"Ntfy Yanıtı ({safe}): {res.status_code}")
-  except Exception as e:
-    print(f"Ntfy Mesaj Hatası: {e}")
-
-
-# ================= TARAMA =================
-def hisse_tara(ticker, df_1h, df_15m, kayit_guncelle):
-  """Bir hisseyi tarar; (strateji listesi, i1h, i15, mum etiketleri) döner."""
-  sinyal, i1h, i15, etiket_1h, etiket_15m = [], None, None, "", ""
-  fiyat = 0.0
-
-  def ekle(kural, ad, puan):
-    if kayit_guncelle(kural, ticker, fiyat):
-      sinyal.append((ad, puan))
-
-  if passes_fast_prefilter(df_1h):
-    i1h = build_1h_indicators(df_1h)
-    fiyat = i1h["close_curr"]
-    hma = i1h["hma20_curr"]
-    ustunde = not pd.isna(hma) and fiyat > hma
-
-    if ustunde and i1h["rsi"] > 50 and i1h["plus_di"] > 25 and i1h["breakout"]:
-      ekle("1h_dalga_gorsel", "1 Saat Yakala", 25)
-    if ustunde and i1h["rvol_tahmini"] >= 2.0 and i1h["breakout"]:
-      ekle("deli_gitan_1h", "DELİRDİ 1 Saat", 35)
-    if not pd.isna(hma) and fiyat >= hma and i1h["plus_di"] >= 35 and i1h["mfi"] >= 60:
-      ekle("aslan_1h", "Aslan 1 saat", 30)
-    ok, etiket_1h = scan_mum_uclu(i1h)
-    if ok:
-      ekle("mum_uclu_1h", "Mum Üçlü 1S", 25)
-
-  if passes_fast_prefilter(df_15m):
-    i15 = build_15m_indicators(df_15m)
-    c = i15["close_curr"]
-    if fiyat == 0.0:
-      fiyat = c
-    hma, hma_ser = i15["hma20_curr"], i15["hma20"]
-    ustunde = not pd.isna(hma) and c > hma
-    lo, hi = float(i15["low"].iloc[-1]), float(i15["high"].iloc[-1])
-    mum_ici = (float(c) - lo) / max(hi - lo, 1e-10)
-
-    if (ustunde and hma > hma_ser.iloc[-2] and i15["rsi"] > 55 and i15["plus_di"] > 25
-        and i15["plus_di"] > i15["minus_di"] and i15["breakout"] and mum_ici >= 0.5):
-      ekle("15m_dalga_gorsel", "yakala 15", 20)
-    if ustunde and i15["rvol_tahmini"] >= 2.0 and i15["breakout"]:
-      ekle("deli_gitan_15m", "delirdi 15 dk", 35)
-    ok, etiket_15m = scan_mum_uclu(i15)
-    if ok and i15["plus_di"] > 30 and i15["mfi"] > 60:
-      ekle("mum_uclu_15m", "Mum Üçlü 15D", 25)
-    if i1h is not None and scan_cekirge(i15, i1h):
-      ekle("cekirge_15m", "ÇEKİRGE", 45)
-
-    # TEHLİKELİ HİBRİT
-    hma9, a = i15["hma9"], i15["span_a"]
-    if i1h is not None and i1h["plus_di"] > 25 and len(hma9) >= 2:
-      p, m, mfi = i15["plus_di_ser"], i15["minus_di_ser"], i15["mfi_ser"]
-      kesisim = p.iloc[-2] <= m.iloc[-2] and p.iloc[-1] > m.iloc[-1]
-      mfi_onay = (mfi.iloc[-12:] > 70).any() and (mfi.iloc[-4:] > 50).all()
-      if (hma9.iloc[-1] > a.iloc[-1] and (i15["plus_di"] > 20 or kesisim)
-          and mfi_onay and i15["rvol"] >= 0.6):
-        ekle("dip_hibrit", "TEHLİKELİ HİBRİT", 30)
-
-  return sinyal, fiyat, i1h, i15, etiket_1h, etiket_15m
-
-
-def sinyal_satiri(strat, i1h, i15, e1h, e15):
-  def g(ind, key, d=0.0):
-    return ind[key] if ind else d
-  s = {
-      "yakala 15": lambda: f"🪤🪤🪤 {strat} (15d RSI:{g(i15,'rsi'):.1f} | 15d Konum:%{g(i15,'konum'):.1f})",
-      "delirdi 15 dk": lambda: f"⚡⚡⚡ {strat} (15d RVOL~{g(i15,'rvol_tahmini'):.2f} | 15d RSI:{g(i15,'rsi'):.1f} | 15d Konum:%{g(i15,'konum'):.1f})",
-      "Mum Üçlü 15D": lambda: f"🔥🕯️🔥 {strat} ({e15} | MFI:{g(i15,'mfi'):.1f} | +DI:{g(i15,'plus_di'):.1f})",
-      "Mum Üçlü 1S": lambda: f"🕯️🕯️🕯️ {strat} ({e1h} | 1s RSI:{g(i1h,'rsi'):.1f})",
-      "ÇEKİRGE": lambda: f"🌿🚀🐕 {strat} (MFI:{g(i15,'mfi'):.1f} | RVOL:{g(i15,'rvol'):.1f} | +DI:{g(i15,'plus_di'):.1f})",
-      "TEHLİKELİ HİBRİT": lambda: f"🟢🟢🟢 {strat} (MFI:{g(i15,'mfi'):.1f} | CMF:{g(i15,'cmf'):.2f} | Konum:%{g(i1h,'konum'):.1f})",
-      "DELİRDİ 1 Saat": lambda: f"💥💥💥 {strat} (1s RVOL~{g(i1h,'rvol_tahmini'):.2f} | 1s RSI:{g(i1h,'rsi'):.1f} | 1s Konum:%{g(i1h,'konum'):.1f})",
-      "1 Saat Yakala": lambda: f"⚫⚫⚫ {strat} (1s RSI:{g(i1h,'rsi'):.1f} | 1s Konum:%{g(i1h,'konum'):.1f})",
-      "Aslan 1 saat": lambda: f"🦁🦁🦁 {strat} (1s MFI:{g(i1h,'mfi'):.1f} | 1s +DI:{g(i1h,'plus_di'):.1f})",
-  }
-  return "• " + s[strat]()
-
-
-def sinyalleri_gonder(sinyaller):
-  sinyaller.sort(key=lambda x: x["sira"])
-  for i in range(0, len(sinyaller), 3):
-    satirlar = ["-" * 40]
-    for item in sinyaller[i:i + 3]:
-      satirlar += item["satirlar"] + ["-" * 40]
-    send_ntfy("\n".join(satirlar), "BIST Sinyal Raporu")
-    time.sleep(0.4)
+def send_ntfy(message, baslik, deneme=3):
+  """Başarılıysa True döner; hata olursa birkaç kez yeniden dener."""
+  safe_baslik = baslik.encode("ascii", "ignore").decode("ascii")
+  headers = {"Title": safe_baslik, "Priority": "high"}
+  for i in range(1, deneme + 1):
+    try:
+      res = requests.post(
+          NTFY_URL, data=message.encode("utf-8"), headers=headers, timeout=10
+      )
+      print(f"Ntfy Yanıtı ({safe_baslik}): {res.status_code}")
+      if res.ok:
+        return True
+    except Exception as e:
+      print(f"Ntfy Mesaj Hatası: {e}")
+    if i < deneme:
+      time.sleep(2 * i)
+  return False
 
 
 def run_scanner(provider=None):
   if not piyasa_zaman_kontrolu():
-    print("Seans dışı (FORCE_RUN aktif değil). Tarama atlanıyor.")
+    print("Manuel tetikleme algılanmadı veya seans dışı (FORCE_RUN aktif değil). Tarama atlanıyor.")
     return
-  provider = provider or YFinanceMarketDataProvider()
-  manuel = os.environ.get("FORCE_RUN", "false").lower() == "true"
-  hafiza = hafiza_yukle()
 
-  def kayit_guncelle(kural, ticker, fiyat):
-    simdi = time.time()
-    kurallar = hafiza["kayitlar"].setdefault(kural, {})
-    kayit = kurallar.get(ticker)
-    if kayit is None:
-      kayit = kurallar[ticker] = {"zaman": simdi, "ilk_fiyat": fiyat, "tekrar_sayisi": 0}
-    kayit["son_fiyat"] = fiyat
-    kayit["tekrar_sayisi"] = kayit.get("tekrar_sayisi", 0) + 1
-    gonder = manuel or simdi - kayit.get("son_bildirim", 0) >= COOLDOWN_SECONDS
-    if gonder:
-      kayit["son_bildirim"] = simdi
-    return gonder
+  if provider is None:
+    provider = YFinanceMarketDataProvider(max_retries=4)
 
-  chunks = [STOCKS[i:i + 40] for i in range(0, len(STOCKS), 40)]
-  for idx, chunk in enumerate(chunks, 1):
-    df_1h_all, df_15m_all = provider.fetch_chunk_bundle(idx, len(chunks), chunk)
-    bulunan = []
-    for ticker in chunk:
+  simdi_epoch = time.time()
+  is_manual_run = os.environ.get("FORCE_RUN", "false").lower() == "true"
+
+  print(
+      f"[{datetime.now(TZ_TR).strftime('%Y-%m-%d %H:%M:%S')}] Erken Avcı Sistemi Başlatıldı... (Manuel Mod: {is_manual_run})"
+  )
+
+  tum_hafiza = hafiza_yukle()
+  toplanan_sinyaller = []
+  hafiza_degisti = False
+
+  chunk_size = 40
+  stock_chunks = [STOCKS[i:i + chunk_size] for i in range(0, len(STOCKS), chunk_size)]
+
+  chunk_results = []
+  with concurrent.futures.ThreadPoolExecutor(max_workers=4) as executor:
+    futures = [
+        executor.submit(provider.fetch_chunk_bundle, idx, len(stock_chunks), ch)
+        for idx, ch in enumerate(stock_chunks, 1)
+    ]
+    for future in concurrent.futures.as_completed(futures):
       try:
-        sinyal, fiyat, i1h, i15, e1h, e15 = hisse_tara(
-            ticker,
-            provider.extract_ticker_df(df_1h_all, ticker, chunk),
-            provider.extract_ticker_df(df_15m_all, ticker, chunk),
-            kayit_guncelle)
-        if not sinyal:
-          continue
-        fiyat = provider.get_live_price(ticker, fiyat)
-        adlar = [a for a, _ in sinyal]
-        cifte = "1 Saat Yakala" in adlar and "DELİRDİ 1 Saat" in adlar
-        if cifte:
-          prefix = "👑🚨 DİKKAT: 1S ÇİFTE ALARM 👑🚨"
+        chunk_results.append(future.result())
+      except Exception as exc:
+        print(f"Grup indirme sırasında hata: {exc}")
+
+  chunk_results.sort(key=lambda x: x[0])
+
+  for chunk_idx, chunk, df_1h_all, df_15m_all in chunk_results:
+    for clean_ticker in chunk:
+      temiz_isim = clean_ticker.replace(".IS", "")
+      tetiklenen_str = []
+      tetiklenen_kurallar = []
+      guncel_fiyat = 0.0
+      toplam_puan = 0.0
+
+      ind_1h = None
+      ind_15m = None
+
+      try:
+        def kayit_guncelle(kural_adi):
+          nonlocal hafiza_degisti
+          if kural_adi not in tum_hafiza["kayitlar"]:
+            tum_hafiza["kayitlar"][kural_adi] = {}
+
+          # "zaman" = son bildirim zamanı. Yeni sinyal hemen bildirilir,
+          # aynı sinyal COOLDOWN_SECONDS dolmadan tekrar edilmez.
+          mevcut_kayit = tum_hafiza["kayitlar"][kural_adi].get(clean_ticker)
+          hafiza_degisti = True
+          if mevcut_kayit:
+            mevcut_kayit["son_fiyat"] = guncel_fiyat
+            mevcut_kayit["tekrar_sayisi"] = mevcut_kayit.get("tekrar_sayisi", 1) + 1
+            if not is_manual_run and simdi_epoch - mevcut_kayit.get("zaman", 0) <= COOLDOWN_SECONDS:
+              return False
+            mevcut_kayit["zaman"] = simdi_epoch
+          else:
+            tum_hafiza["kayitlar"][kural_adi][clean_ticker] = {
+                "zaman": simdi_epoch,
+                "ilk_fiyat": guncel_fiyat,
+                "son_fiyat": guncel_fiyat,
+                "tekrar_sayisi": 1,
+            }
+          tetiklenen_kurallar.append(kural_adi)
+          return True
+
+        df_1h = son_bos_mumu_at(provider.extract_ticker_df(df_1h_all, clean_ticker, chunk))
+        if passes_fast_prefilter(df_1h, min_bars=40) and (is_manual_run or veri_bugunun_mu(df_1h)):
+          ind_1h = build_1h_indicators(df_1h)
+          close_curr_1h = ind_1h["close_curr"]
+          guncel_fiyat = close_curr_1h
+
+          rsi_1h = ind_1h["rsi"]
+          mfi_1h = ind_1h["mfi"]
+          plus_di_1h = ind_1h["plus_di"]
+          rvol_1h = ind_1h["rvol_tahmini"]
+          wave_breakout_1h = ind_1h["wave_breakout"]
+          hma20_1h = ind_1h["hma20"]
+          hma20_1h_curr = ind_1h["hma20_curr"]
+          close_1h = ind_1h["close"]
+
+          # 1 Saat Yakala
+          if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rsi_1h > 50) and (plus_di_1h > 25) and wave_breakout_1h:
+            if kayit_guncelle("1h_dalga_gorsel"):
+              tetiklenen_str.append("1 Saat Yakala")
+              toplam_puan += 25.0
+
+          # DELİRDİ 1 Saat
+          if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 2.0) and wave_breakout_1h:
+            if kayit_guncelle("deli_gitan_1h"):
+              tetiklenen_str.append("DELİRDİ 1 Saat")
+              toplam_puan += 35.0
+
+          # 🦁 ASLAN 1 SAAT KONTROLÜ (+DI>=35, MFI>=60, HMA20)
+          try:
+            if (not hma20_1h.empty) and (len(hma20_1h) >= 2) and (not pd.isna(hma20_1h_curr)) and (not pd.isna(hma20_1h.iloc[-2])):
+              hma20_fiyatin_altinda = close_curr_1h >= hma20_1h_curr
+              hma20_yeni_kesis = (close_1h.iloc[-2] <= hma20_1h.iloc[-2]) and (close_curr_1h > hma20_1h_curr)
+              aslan_hma20_ok = hma20_fiyatin_altinda or hma20_yeni_kesis
+
+              aslan_di_ok = (not pd.isna(plus_di_1h)) and (plus_di_1h >= 35.0)
+              aslan_mfi_ok = (not pd.isna(mfi_1h)) and (mfi_1h >= 60.0)
+
+              if aslan_di_ok and aslan_mfi_ok and aslan_hma20_ok:
+                if kayit_guncelle("aslan_1h"):
+                  tetiklenen_str.append("Aslan 1 saat")
+                  toplam_puan += 30.0
+          except Exception as e:
+            print(f"  [Hata] Aslan 1h ({clean_ticker}): {e}")
+
+        df_15m = son_bos_mumu_at(provider.extract_ticker_df(df_15m_all, clean_ticker, chunk))
+        if passes_fast_prefilter(df_15m, min_bars=40) and (is_manual_run or veri_bugunun_mu(df_15m)):
+          ind_15m = build_15m_indicators(df_15m)
+          if guncel_fiyat == 0.0:
+            guncel_fiyat = ind_15m["close_curr"]
+
+          close_curr_15m = ind_15m["close_curr"]
+          rsi_15m = ind_15m["rsi"]
+          mfi_15m = ind_15m["mfi"]
+          mfi_ser_15m = ind_15m["mfi_ser"]
+          plus_di_15m = ind_15m["plus_di"]
+          minus_di_15m = ind_15m["minus_di"]
+          plus_di_ser_15m = ind_15m["plus_di_ser"]
+          minus_di_ser_15m = ind_15m["minus_di_ser"]
+          rvol_15m = ind_15m["rvol"]
+          wave_triggered_15m = ind_15m["wave_triggered"]
+          hma9_15m = ind_15m["hma9"]
+          hma20_15m = ind_15m["hma20"]
+          hma20_15m_curr = ind_15m["hma20_curr"]
+          senkou_span_a = ind_15m["span_a"]
+
+          bar_high_15m = float(ind_15m["high"].iloc[-1])
+          bar_low_15m = float(ind_15m["low"].iloc[-1])
+          bar_range_15m = max(bar_high_15m - bar_low_15m, 1e-10)
+          pos_in_bar_15m = (float(close_curr_15m) - bar_low_15m) / bar_range_15m
+
+          # yakala 15 (iyileştirilmiş 15m versiyon)
+          hma20_15m_egim = (
+              (not hma20_15m.empty)
+              and (len(hma20_15m) >= 2)
+              and (not pd.isna(hma20_15m_curr))
+              and (not pd.isna(hma20_15m.iloc[-2]))
+              and (hma20_15m_curr > hma20_15m.iloc[-2])
+          )
+          if (
+              (not pd.isna(hma20_15m_curr))
+              and (close_curr_15m > hma20_15m_curr)
+              and hma20_15m_egim
+              and (not pd.isna(rsi_15m))
+              and (rsi_15m > 55.0)
+              and (not pd.isna(plus_di_15m))
+              and (not pd.isna(minus_di_15m))
+              and (plus_di_15m > 25.0)
+              and (plus_di_15m > minus_di_15m)
+              and wave_triggered_15m
+              and (pos_in_bar_15m >= 0.50)
+          ):
+            if kayit_guncelle("15m_dalga_gorsel"):
+              tetiklenen_str.append("yakala 15")
+              toplam_puan += 20.0
+
+          # delirdi 15 dk (DELİRDİ 1 Saat birebir 15m uyarlaması)
+          if (not pd.isna(hma20_15m_curr)) and (close_curr_15m > hma20_15m_curr) and (rvol_15m >= 2.0) and wave_triggered_15m:
+            if kayit_guncelle("deli_gitan_15m"):
+              tetiklenen_str.append("delirdi 15 dk")
+              toplam_puan += 35.0
+
+          # ⏰ ERKEN UYARI: 1 saatlik sinyal oluşmadan 15m kırılımıyla haber verir
+          if ind_1h is not None and not ({"1h_dalga_gorsel", "deli_gitan_1h"} & set(tetiklenen_kurallar)):
+            if (
+                (not pd.isna(ind_1h["hma20_curr"]))
+                and (ind_1h["close_curr"] > ind_1h["hma20_curr"])
+                and (ind_1h["rsi"] > 50)
+                and (ind_1h["plus_di"] > ind_1h["minus_di"])
+                and (50.0 <= ind_1h["konum"] <= 80.0)
+                and wave_triggered_15m
+                and (rvol_15m >= 1.5)
+                and (pos_in_bar_15m >= 0.50)
+            ):
+              if kayit_guncelle("erken_uyari_1h"):
+                tetiklenen_str.append("Erken Uyarı")
+                toplam_puan += 15.0
+
+          # 🌿 ÇEKİRGE KONTROLÜ
+          if ind_1h is not None:
+            if scan_cekirge(ind_15m, ind_1h):
+              if kayit_guncelle("cekirge_15m"):
+                tetiklenen_str.append("ÇEKİRGE")
+                toplam_puan += 45.0
+
+          # 🟢 TEHLİKELİ HİBRİT KONTROLÜ
+          try:
+            if ind_1h is not None:
+              up_move_1h_th = ind_1h["high"].diff()
+              down_move_1h_th = -ind_1h["low"].diff()
+              plus_dm_1h_th = np.where((up_move_1h_th > down_move_1h_th) & (up_move_1h_th > 0), up_move_1h_th, 0.0)
+              tr_1h_th = pd.concat(
+                  [
+                      ind_1h["high"] - ind_1h["low"],
+                      (ind_1h["high"] - ind_1h["close"].shift(1)).abs(),
+                      (ind_1h["low"] - ind_1h["close"].shift(1)).abs(),
+                  ],
+                  axis=1,
+              ).max(axis=1)
+              plus_di_1h_th = (
+                  pd.Series(plus_dm_1h_th, index=ind_1h["close"].index).rolling(14).mean()
+                  / (tr_1h_th.rolling(14).mean() + 1e-10)
+              ) * 100
+
+              if plus_di_1h_th.iloc[-1] > 25.0:
+                if not hma9_15m.empty and len(hma9_15m) >= 2 and len(senkou_span_a) >= 2:
+                  hma9_esnek = (
+                      (hma9_15m.iloc[-2] <= senkou_span_a.iloc[-2] and hma9_15m.iloc[-1] > senkou_span_a.iloc[-1])
+                      or (hma9_15m.iloc[-1] > senkou_span_a.iloc[-1])
+                  )
+                  di_kesisim_15m = (
+                      (plus_di_ser_15m.iloc[-2] <= minus_di_ser_15m.iloc[-2])
+                      and (plus_di_ser_15m.iloc[-1] > minus_di_ser_15m.iloc[-1])
+                  )
+                  di_15m_kosul = (plus_di_15m > 20.0) or di_kesisim_15m
+                  hibrit_mfi_onay = (
+                      (mfi_ser_15m.iloc[-12:] > 70).any()
+                      and (mfi_ser_15m.iloc[-4:] > 50).all()
+                      and (mfi_15m > 50)
+                  )
+
+                  if hma9_esnek and di_15m_kosul and hibrit_mfi_onay and (rvol_15m >= 0.6):
+                    if kayit_guncelle("dip_hibrit"):
+                      tetiklenen_str.append("TEHLİKELİ HİBRİT")
+                      toplam_puan += 30.0
+          except Exception as e:
+            print(f"  [Hata] Tehlikeli Hibrit ({clean_ticker}): {e}")
+
+        if tetiklenen_str:
+          if toplam_puan == 0:
+            toplam_puan = 25.0
+
+          guncel_fiyat = provider.get_live_price(clean_ticker, guncel_fiyat)
+
+          strats_upper_chk = [s.upper() for s in tetiklenen_str]
+          has_both_1h_chk = ("1 SAAT YAKALA" in strats_upper_chk) and ("DELİRDİ 1 SAAT" in strats_upper_chk)
+          strat_count_chk = len(tetiklenen_str)
+
+          if has_both_1h_chk:
+            ozel_oncelik = 4
+          elif strat_count_chk >= 2:
+            ozel_oncelik = 2
+          else:
+            ozel_oncelik = 1
+
+          toplanan_sinyaller.append({
+              "temiz_isim": temiz_isim,
+              "ticker": clean_ticker,
+              "kurallar": tetiklenen_kurallar,
+              "fiyat": guncel_fiyat,
+              "puan": toplam_puan,
+              "ozel_oncelik": ozel_oncelik,
+              "stratejiler": tetiklenen_str,
+              "rsi_1h": ind_1h["rsi"] if ind_1h else 0.0,
+              "mfi_1h": ind_1h["mfi"] if ind_1h else 50.0,
+              "plus_di_1h": ind_1h["plus_di"] if ind_1h else 0.0,
+              "rvol_1h": ind_1h["rvol_tahmini"] if ind_1h else 0.0,
+              "konum_1h": ind_1h["konum"] if ind_1h else 50.0,
+              "rsi_15m": ind_15m["rsi"] if ind_15m else 0.0,
+              "konum_15m": ind_15m["konum"] if ind_15m else 50.0,
+              "mfi_15m": ind_15m["mfi"] if ind_15m else 50.0,
+              "plus_di_15m": ind_15m["plus_di"] if ind_15m else 0.0,
+              "roc": 0.0,
+              "cmf": ind_15m["cmf"] if ind_15m else 0.0,
+              "rvol_15m": ind_15m["rvol"] if ind_15m else 1.0,
+          })
+          print(f"  > {clean_ticker} inceleniyor... 🎯 Sinyal Yakalandı! (Fiyat: ₺{guncel_fiyat:.2f})")
         else:
-          prefix = "🚀" * min(len(adlar), 3) + " Hisse:"
-        satirlar = [f"{prefix} 🟦 {ticker[:-3]} 🟦 | Fiyat: ₺{fiyat:.2f}"]
-        son = (i15 or i1h)["son_mum"]
-        satirlar.append(f"Son mum başlangıcı: {son:%d.%m %H:%M}")
-        satirlar += [sinyal_satiri(a, i1h, i15, e1h, e15) for a in adlar]
-        oncelik = 4 if cifte else (2 if len(adlar) >= 2 else 1)
-        bulunan.append({"sira": (oncelik, len(adlar), sum(p for _, p in sinyal)),
-                        "satirlar": satirlar})
-        print(f"  > {ticker} 🎯 {', '.join(adlar)}")
+          print(f"  > {clean_ticker} inceleniyor... [Temiz]")
+
       except Exception as e:
-        print(f"  > Hata oluştu ({ticker}): {e}")
+        print(f"  > Hata oluştu ({clean_ticker}): {e}")
+        continue
 
-    # Her grubu beklemeden gönder ve hafızayı kaydet
-    sinyalleri_gonder(bulunan)
-    hafiza_kaydet(hafiza)
+  if hafiza_degisti:
+    hafiza_kaydet(tum_hafiza)
 
-  print("\nTüm hisseler tarandı.")
+  if toplanan_sinyaller:
+    toplanan_sinyaller.sort(key=lambda x: (x["ozel_oncelik"], len(x["stratejiler"]), x["puan"]), reverse=False)
+
+    grup_boyutu = 3
+    for i in range(0, len(toplanan_sinyaller), grup_boyutu):
+      alt_grup = toplanan_sinyaller[i:i + grup_boyutu]
+      mesaj_satirlari = ["----------------------------------------"]
+
+      for item in alt_grup:
+        strats_upper = [s.upper() for s in item["stratejiler"]]
+        has_both_1h = ("1 SAAT YAKALA" in strats_upper) and ("DELİRDİ 1 SAAT" in strats_upper)
+        strat_count = len(item["stratejiler"])
+
+        if has_both_1h:
+          prefix = "👑🚨 DİKKAT: 1S ÇİFTE ALARM 👑🚨"
+        elif strat_count >= 3:
+          prefix = "🚀🚀🚀 Hisse:"
+        elif strat_count == 2:
+          prefix = "🚀🚀 Hisse:"
+        else:
+          prefix = "🚀 Hisse:"
+
+        mesaj_satirlari.append(f"{prefix} 🟦 {item['temiz_isim']} 🟦 | Fiyat: ₺{item['fiyat']:.2f}")
+
+        for strat in item["stratejiler"]:
+          strat_upper = strat.upper()
+          if "YAKALA 15" in strat_upper:
+            mesaj_satirlari.append(f"• 🩷🩷🩷 {strat} (15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
+          elif "15 DK" in strat_upper:
+            mesaj_satirlari.append(f"• ⚡⚡⚡ {strat} (15d RVOL:{item['rvol_15m']:.2f} | 15d RSI:{item['rsi_15m']:.1f} | 15d Konum:%{item['konum_15m']:.1f})")
+          elif "ERKEN UYARI" in strat_upper:
+            mesaj_satirlari.append(f"• ⏰⏰⏰ {strat} (1s Konum:%{item['konum_1h']:.1f} | 1s RSI:{item['rsi_1h']:.1f} | 15d RVOL:{item['rvol_15m']:.2f})")
+          elif "ÇEKİRGE" in strat_upper:
+            mesaj_satirlari.append(f"• 🌿🚀🐕 {strat} (MFI:{item['mfi_15m']:.1f} | RVOL:{item['rvol_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
+          elif "TEHLİKELİ HİBRİT" in strat_upper:
+            mesaj_satirlari.append(f"• 🟢🟢🟢 {strat} (MFI:{item['mfi_15m']:.1f} | CMF:{item['cmf']:.2f} | Konum:%{item['konum_1h']:.1f})")
+          elif "DELİRDİ" in strat_upper and "1 SAAT" in strat_upper:
+            mesaj_satirlari.append(f"• 💥💥💥 {strat} (1s RVOL:{item['rvol_1h']:.2f} | 1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f})")
+          elif "1 SAAT YAKALA" in strat_upper:
+            mesaj_satirlari.append(f"• ⚫⚫⚫ {strat} (1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f})")
+          elif "ASLAN 1 SAAT" in strat_upper:
+            mesaj_satirlari.append(f"• 🦁🦁🦁 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
+          else:
+            mesaj_satirlari.append(f"• 🟣 {strat}")
+
+        mesaj_satirlari.append("----------------------------------------")
+
+      final_mesaj = "\n".join(mesaj_satirlari)
+      if not send_ntfy(final_mesaj, "BIST Sinyal Raporu"):
+        # Gitmeyen bildirimi hafızadan sil ki sonraki taramada yeniden denensin
+        for item in alt_grup:
+          for kural in item["kurallar"]:
+            tum_hafiza["kayitlar"].get(kural, {}).pop(item["ticker"], None)
+        hafiza_kaydet(tum_hafiza)
+      time.sleep(0.4)
+
+  print("\nTüm Hisseler tarandı ve süreç tamamlandı.")
 
 
 if __name__ == "__main__":
