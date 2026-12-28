@@ -552,66 +552,6 @@ def build_15m_indicators(df_15m):
 
 
 # =========================================================================
-# 🌿 ÇEKİRGE STRATEJİSİ (Ön Hesaplanmış 15m + 1h İndikatörleri Kullanır)
-# =========================================================================
-def scan_cekirge(ind_15m, ind_1h):
-  try:
-    if ind_15m is None or ind_1h is None:
-      return False
-
-    hma20_1h = ind_1h["hma20"]
-    if hma20_1h.empty or pd.isna(ind_1h["hma20_curr"]):
-      return False
-
-    makro_onay = (
-        (ind_1h["efficiency"] > 0.35)
-        and (ind_1h["plus_di"] > 25.0)
-        and (ind_1h["close_curr"] > ind_1h["hma20_curr"])
-    )
-    if not makro_onay:
-      return False
-
-    close_15m = ind_15m["close"]
-    high_15m = ind_15m["high"]
-    low_15m = ind_15m["low"]
-    mfi_15m = ind_15m["mfi_ser"]
-
-    mfi_60_sarti = (mfi_15m.iloc[-12:] > 60.0).any()
-
-    lowest_k = low_15m.rolling(14).min()
-    highest_k = high_15m.rolling(14).max()
-    stoch_k = 100 * (close_15m - lowest_k) / (highest_k - lowest_k + 1e-10)
-    stoch_esnek = (stoch_k.iloc[-1] <= 25.0) or (stoch_k.iloc[-1] > stoch_k.iloc[-2])
-
-    hma9_15m = ind_15m["hma9"]
-    if hma9_15m.empty or len(hma9_15m) < 2:
-      return False
-
-    span_a = ind_15m["span_a"]
-    span_b = ind_15m["span_b"]
-
-    hma_span_a = (
-        (hma9_15m.iloc[-2] <= span_a.iloc[-2] and hma9_15m.iloc[-1] > span_a.iloc[-1])
-        or (hma9_15m.iloc[-1] > span_a.iloc[-1])
-    )
-
-    bulut_kalinligi = (span_a - span_b).abs()
-    daralan_bulut = bulut_kalinligi.iloc[-1] < bulut_kalinligi.rolling(20).mean().iloc[-1]
-
-    sma20 = close_15m.rolling(20).mean()
-    std20 = close_15m.rolling(20).std()
-    band_width = ((sma20 + (std20 * 2)) - (sma20 - (std20 * 2))) / (sma20 + 1e-10)
-    bb_squeeze = band_width.iloc[-1] < band_width.rolling(20).mean().iloc[-1]
-    bb_orta_ustu = close_15m.iloc[-1] >= sma20.iloc[-1]
-
-    mikro_tetik = (bb_squeeze or bb_orta_ustu or daralan_bulut) and hma_span_a and mfi_60_sarti and stoch_esnek
-    return makro_onay and mikro_tetik
-  except Exception as e:
-    print(f"  [Hata] scan_cekirge: {e}")
-    return False
-
-
-# =========================================================================
 # ☁️ BULUT KIRILIMI (1 saatlik: 34 mumluk kutu + bulut, Span A, DI, MFI)
 # =========================================================================
 def scan_bulut_kirilimi(df, pencere=3):
@@ -831,13 +771,10 @@ def run_scanner(provider=None):
           guncel_fiyat = close_curr_1h
 
           rsi_1h = ind_1h["rsi"]
-          mfi_1h = ind_1h["mfi"]
           plus_di_1h = ind_1h["plus_di"]
           rvol_1h = ind_1h["rvol_tahmini"]
           wave_breakout_1h = ind_1h["wave_breakout"]
-          hma20_1h = ind_1h["hma20"]
           hma20_1h_curr = ind_1h["hma20_curr"]
-          close_1h = ind_1h["close"]
 
           # 1 Saat Yakala
           if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rsi_1h > 50) and (plus_di_1h > 25) and wave_breakout_1h:
@@ -850,23 +787,6 @@ def run_scanner(provider=None):
             if kayit_guncelle("deli_gitan_1h"):
               tetiklenen_str.append("DELİRDİ 1 Saat")
               toplam_puan += 35.0
-
-          # 🦁 ASLAN 1 SAAT KONTROLÜ (+DI>=35, MFI>=60, HMA20)
-          try:
-            if (not hma20_1h.empty) and (len(hma20_1h) >= 2) and (not pd.isna(hma20_1h_curr)) and (not pd.isna(hma20_1h.iloc[-2])):
-              hma20_fiyatin_altinda = close_curr_1h >= hma20_1h_curr
-              hma20_yeni_kesis = (close_1h.iloc[-2] <= hma20_1h.iloc[-2]) and (close_curr_1h > hma20_1h_curr)
-              aslan_hma20_ok = hma20_fiyatin_altinda or hma20_yeni_kesis
-
-              aslan_di_ok = (not pd.isna(plus_di_1h)) and (plus_di_1h >= 35.0)
-              aslan_mfi_ok = (not pd.isna(mfi_1h)) and (mfi_1h >= 60.0)
-
-              if aslan_di_ok and aslan_mfi_ok and aslan_hma20_ok:
-                if kayit_guncelle("aslan_1h"):
-                  tetiklenen_str.append("Aslan 1 saat")
-                  toplam_puan += 30.0
-          except Exception as e:
-            print(f"  [Hata] Aslan 1h ({clean_ticker}): {e}")
 
           # ☁️ BULUT KIRILIMI
           bulut = scan_bulut_kirilimi(df_1h)
@@ -881,15 +801,8 @@ def run_scanner(provider=None):
             guncel_fiyat = ind_15m["close_curr"]
 
           close_curr_15m = ind_15m["close_curr"]
-          mfi_15m = ind_15m["mfi"]
-          mfi_ser_15m = ind_15m["mfi_ser"]
-          plus_di_15m = ind_15m["plus_di"]
-          plus_di_ser_15m = ind_15m["plus_di_ser"]
-          minus_di_ser_15m = ind_15m["minus_di_ser"]
           rvol_15m = ind_15m["rvol"]
           wave_triggered_15m = ind_15m["wave_triggered"]
-          hma9_15m = ind_15m["hma9"]
-          senkou_span_a = ind_15m["span_a"]
 
           bar_high_15m = float(ind_15m["high"].iloc[-1])
           bar_low_15m = float(ind_15m["low"].iloc[-1])
@@ -911,40 +824,6 @@ def run_scanner(provider=None):
               if kayit_guncelle("erken_uyari_1h"):
                 tetiklenen_str.append("Erken Uyarı")
                 toplam_puan += 15.0
-
-          # 🌿 ÇEKİRGE KONTROLÜ
-          if ind_1h is not None:
-            if scan_cekirge(ind_15m, ind_1h):
-              if kayit_guncelle("cekirge_15m"):
-                tetiklenen_str.append("ÇEKİRGE")
-                toplam_puan += 45.0
-
-          # 🟢 TEHLİKELİ HİBRİT KONTROLÜ
-          try:
-            if ind_1h is not None:
-              if ind_1h["plus_di"] > 25.0:
-                if not hma9_15m.empty and len(hma9_15m) >= 2 and len(senkou_span_a) >= 2:
-                  hma9_esnek = (
-                      (hma9_15m.iloc[-2] <= senkou_span_a.iloc[-2] and hma9_15m.iloc[-1] > senkou_span_a.iloc[-1])
-                      or (hma9_15m.iloc[-1] > senkou_span_a.iloc[-1])
-                  )
-                  di_kesisim_15m = (
-                      (plus_di_ser_15m.iloc[-2] <= minus_di_ser_15m.iloc[-2])
-                      and (plus_di_ser_15m.iloc[-1] > minus_di_ser_15m.iloc[-1])
-                  )
-                  di_15m_kosul = (plus_di_15m > 20.0) or di_kesisim_15m
-                  hibrit_mfi_onay = (
-                      (mfi_ser_15m.iloc[-12:] > 70).any()
-                      and (mfi_ser_15m.iloc[-4:] > 50).all()
-                      and (mfi_15m > 50)
-                  )
-
-                  if hma9_esnek and di_15m_kosul and hibrit_mfi_onay and (rvol_15m >= 0.6):
-                    if kayit_guncelle("dip_hibrit"):
-                      tetiklenen_str.append("TEHLİKELİ HİBRİT")
-                      toplam_puan += 30.0
-          except Exception as e:
-            print(f"  [Hata] Tehlikeli Hibrit ({clean_ticker}): {e}")
 
         if tetiklenen_str:
           if toplam_puan == 0:
@@ -1028,16 +907,10 @@ def run_scanner(provider=None):
             mesaj_satirlari.append(f"• ☁️☁️☁️ {strat} ({b['sart']}/4 | Kutu:%{b['kutu']:.0f} | Gün:%{b['gunluk']:+.1f})")
           elif "ERKEN UYARI" in strat_upper:
             mesaj_satirlari.append(f"• ⏰⏰⏰ {strat} (1s Konum:%{item['konum_1h']:.1f} | 1s RSI:{item['rsi_1h']:.1f} | 15d RVOL:{item['rvol_15m']:.2f})")
-          elif "ÇEKİRGE" in strat_upper:
-            mesaj_satirlari.append(f"• 🌿🚀🐕 {strat} (MFI:{item['mfi_15m']:.1f} | RVOL:{item['rvol_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
-          elif "TEHLİKELİ HİBRİT" in strat_upper:
-            mesaj_satirlari.append(f"• 🟢🟢🟢 {strat} (MFI:{item['mfi_15m']:.1f} | CMF:{item['cmf']:.2f} | Konum:%{item['konum_1h']:.1f})")
           elif "DELİRDİ" in strat_upper and "1 SAAT" in strat_upper:
             mesaj_satirlari.append(f"• 💥💥💥 {strat} (1s RVOL:{item['rvol_1h']:.2f} | 1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f} | Dalga Puanı:{item['dalga_puan']:.0f})")
           elif "1 SAAT YAKALA" in strat_upper:
             mesaj_satirlari.append(f"• ⚫⚫⚫ {strat} (1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f} | Dalga Puanı:{item['dalga_puan']:.0f})")
-          elif "ASLAN 1 SAAT" in strat_upper:
-            mesaj_satirlari.append(f"• 🦁🦁🦁 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
           else:
             mesaj_satirlari.append(f"• 🟣 {strat}")
 
