@@ -18,8 +18,6 @@ GELISMIS_DALGA = False  # True: 1 saatlik taramalarda sabit kutu + dalga puanı 
 DALGA_MIN_PUAN = 60  # GELISMIS_DALGA açıkken gereken en düşük dalga puanı (0-100)
 BULUT_MIN_SART = 3  # Bulut Kırılımı: 4 işaretten en az kaçı tutmalı
 BULUT_MAX_GUNLUK = 7.0  # Hisse o gün bundan fazla (%) yükseldiyse Bulut Kırılımı gelmez
-DALGA26_KUTU = 26  # Dalga 26: kutu uzunluğu (1 saatlik mum)
-DALGA26_ONAY_SURESI = 27  # Onay, kırılımdan sonra en fazla kaç mum içinde aranır (~3 gün)
 LOOKBACK_1H = 2  # 1 saatlikte kırılım en fazla kaç mum önce olabilir (eskiden 3)
 TZ_TR = pytz.timezone("Europe/Istanbul")
 
@@ -678,65 +676,6 @@ def scan_bulut_kirilimi(df, pencere=3):
     return None
 
 
-# =========================================================================
-# 🌊 DALGA 26 (1 saatlik, iki aşamalı: Hazırlanıyor -> Onaylandı)
-# =========================================================================
-def scan_dalga26(df, pencere=2):
-  """HAZIRLANIYOR: 26 mumluk kutunun %80'i yukarı kırıldı, fiyat Span A üstünde, +DI > 20.
-  ONAYLANDI: son kırılımdan sonra fiyat Span B'nin de üstünde ve MFI > 60.
-
-  {"hazir": mum, "onay": mum, "kutu", "gunluk", "di", "mfi"} döner. Aşama yoksa mum None'dır.
-  """
-  try:
-    if len(df) < 80:
-      return None
-    h, l, c, v = df["High"], df["Low"], df["Close"], df["Volume"]
-
-    def orta(k):
-      return (h.rolling(k).max() + l.rolling(k).min()) / 2
-
-    # Kutu son mumu içermez; fiyat yükselince sınır kaymaz
-    tepe = h.rolling(DALGA26_KUTU).max().shift(1)
-    dip = l.rolling(DALGA26_KUTU).min().shift(1)
-    sinir = dip + 0.80 * (tepe - dip)
-    span_a = ((orta(9) + orta(26)) / 2).shift(25)  # Grafikteki hizada
-    span_b = orta(52).shift(25)
-    arti, _ = calculate_di(h, l, c)
-    mfi = calculate_mfi(h, l, c, v, 14)
-
-    hazir = (c > sinir) & (c.shift(1) <= sinir) & (c > span_a) & (arti > 20)
-    ust = (c > span_a) & (c > span_b) & (arti > 20) & (mfi > 60)
-    yakin_kirilim = hazir.astype(float).rolling(DALGA26_ONAY_SURESI, min_periods=1).max() > 0
-    onay = ust & yakin_kirilim
-    onay = onay & ~onay.shift(1, fill_value=False)  # Yalnızca onayın ilk oluştuğu mum
-
-    def son_mum(x):
-      yer = np.flatnonzero(x.iloc[-pencere:].to_numpy())
-      return str(df.index[len(df) - min(pencere, len(df)) + yer[-1]]) if len(yer) else None
-
-    # Kırılımdan geri düşmüşse (son fiyat Span A altında) bildirme
-    if c.iloc[-1] <= span_a.iloc[-1]:
-      return None
-    sonuc = {"hazir": son_mum(hazir), "onay": son_mum(onay)}
-    if not sonuc["hazir"] and not sonuc["onay"]:
-      return None
-
-    zaman = pd.DatetimeIndex(df.index)
-    zaman = zaman.tz_localize("UTC") if zaman.tz is None else zaman
-    gun = zaman.tz_convert(TZ_TR).date
-    onceki = c[gun != gun[-1]]
-    fiyat = float(c.iloc[-1])
-    genislik = float(tepe.iloc[-1] - dip.iloc[-1])
-    sonuc["kutu"] = (fiyat - float(dip.iloc[-1])) / genislik * 100 if genislik > 0 else 100.0
-    sonuc["gunluk"] = (fiyat / float(onceki.iloc[-1]) - 1) * 100 if len(onceki) else 0.0
-    sonuc["di"] = float(arti.iloc[-1])
-    sonuc["mfi"] = float(mfi.iloc[-1])
-    return sonuc
-  except Exception as e:
-    print(f"  [Hata] scan_dalga26: {e}")
-    return None
-
-
 def hafiza_yukle():
   hafiza = {"kayitlar": {}}
   if os.path.exists(MERKEZI_HAFIZA_DOSYASI):
@@ -852,7 +791,6 @@ def run_scanner(provider=None):
       tetiklenen_str = []
       tetiklenen_kurallar = []
       bulut = None
-      dalga26 = None
       guncel_fiyat = 0.0
       toplam_puan = 0.0
 
@@ -860,7 +798,7 @@ def run_scanner(provider=None):
       ind_15m = None
 
       try:
-        def kayit_guncelle(kural_adi, mum=None):
+        def kayit_guncelle(kural_adi):
           nonlocal hafiza_degisti
           if kural_adi not in tum_hafiza["kayitlar"]:
             tum_hafiza["kayitlar"][kural_adi] = {}
@@ -872,12 +810,7 @@ def run_scanner(provider=None):
           if mevcut_kayit:
             mevcut_kayit["son_fiyat"] = guncel_fiyat
             mevcut_kayit["tekrar_sayisi"] = mevcut_kayit.get("tekrar_sayisi", 1) + 1
-            if mum is not None:
-              # Aynı kırılım tekrar gönderilmez, yeni kırılım beklemeden gönderilir
-              if not is_manual_run and mevcut_kayit.get("mum") == mum:
-                return False
-              mevcut_kayit["mum"] = mum
-            elif not is_manual_run and simdi_epoch - mevcut_kayit.get("zaman", 0) <= COOLDOWN_SECONDS:
+            if not is_manual_run and simdi_epoch - mevcut_kayit.get("zaman", 0) <= COOLDOWN_SECONDS:
               return False
             mevcut_kayit["zaman"] = simdi_epoch
           else:
@@ -887,8 +820,6 @@ def run_scanner(provider=None):
                 "son_fiyat": guncel_fiyat,
                 "tekrar_sayisi": 1,
             }
-            if mum is not None:
-              tum_hafiza["kayitlar"][kural_adi][clean_ticker]["mum"] = mum
           tetiklenen_kurallar.append(kural_adi)
           return True
 
@@ -942,16 +873,6 @@ def run_scanner(provider=None):
           if bulut and kayit_guncelle("bulut_kirilimi_1h"):
             tetiklenen_str.append("BULUT KIRILIMI")
             toplam_puan += 40.0
-
-          # 🌊 DALGA 26
-          dalga26 = scan_dalga26(df_1h)
-          if dalga26:
-            if dalga26["hazir"] and kayit_guncelle("dalga26_hazir", dalga26["hazir"]):
-              tetiklenen_str.append("DALGA 26 HAZIRLANIYOR")
-              toplam_puan += 25.0
-            if dalga26["onay"] and kayit_guncelle("dalga26_onay", dalga26["onay"]):
-              tetiklenen_str.append("DALGA 26 ONAYLANDI")
-              toplam_puan += 40.0
 
         df_15m = son_bos_mumu_at(ham_15m.iloc[-240:])  # 15m taramaları eskisi gibi son ~7 günü kullanır
         if passes_fast_prefilter(df_15m, min_bars=40) and (is_manual_run or veri_bugunun_mu(df_15m)):
@@ -1055,7 +976,6 @@ def run_scanner(provider=None):
               "plus_di_1h": ind_1h["plus_di"] if ind_1h else 0.0,
               "rvol_1h": ind_1h["rvol_tahmini"] if ind_1h else 0.0,
               "bulut": bulut,
-              "dalga26": dalga26,
               "dalga_puan": ind_1h["dalga_puan"] if ind_1h else 0.0,
               "konum_1h": ind_1h["konum"] if ind_1h else 50.0,
               "rsi_15m": ind_15m["rsi"] if ind_15m else 0.0,
@@ -1103,11 +1023,7 @@ def run_scanner(provider=None):
 
         for strat in item["stratejiler"]:
           strat_upper = strat.upper()
-          if "DALGA 26" in strat_upper:
-            b = item["dalga26"]
-            simge = "🟢🟢🟢" if "ONAYLANDI" in strat_upper else "🟡🟡🟡"
-            mesaj_satirlari.append(f"• {simge} {strat} (Kutu:%{b['kutu']:.0f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f} | Gün:%{b['gunluk']:+.1f})")
-          elif "BULUT KIRILIMI" in strat_upper:
+          if "BULUT KIRILIMI" in strat_upper:
             b = item["bulut"]
             mesaj_satirlari.append(f"• ☁️☁️☁️ {strat} ({b['sart']}/4 | Kutu:%{b['kutu']:.0f} | Gün:%{b['gunluk']:+.1f})")
           elif "ERKEN UYARI" in strat_upper:
