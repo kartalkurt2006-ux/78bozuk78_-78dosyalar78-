@@ -135,8 +135,10 @@ class YFinanceMarketDataProvider:
         )
         if df_all is not None and not df_all.empty:
           return df_all
+        print(f"  [Uyarı] Yahoo boş veri döndürdü ({interval}, Deneme {attempt}/{self.max_retries})")
       except Exception as e:
         print(f"  [Uyarı] İndirme hatası ({interval}, Deneme {attempt}/{self.max_retries}): {e}")
+      if attempt < self.max_retries:
         time.sleep(2 * attempt)
     return pd.DataFrame()
 
@@ -320,16 +322,6 @@ def calculate_mfi(high, low, close, volume, period=14):
     return mfi
   except Exception:
     return pd.Series(50.0, index=close.index)
-
-
-def calculate_cmf(high, low, close, volume, period=20):
-  try:
-    mf_multiplier = ((close - low) - (high - close)) / (high - low + 1e-10)
-    mf_volume = mf_multiplier * volume
-    cmf = mf_volume.rolling(period).sum() / (volume.rolling(period).sum() + 1e-10)
-    return cmf
-  except Exception:
-    return pd.Series(0.0, index=close.index)
 
 
 def get_wave_position(df):
@@ -735,8 +727,11 @@ def hafiza_yukle():
 
 
 def hafiza_kaydet(hafiza):
-  with open(MERKEZI_HAFIZA_DOSYASI, "w") as f:
+  # Önce geçici dosyaya yazılır; yazarken kesilirse eski hafıza bozulmaz
+  gecici = f"{MERKEZI_HAFIZA_DOSYASI}.{os.getpid()}.tmp"
+  with open(gecici, "w") as f:
     json.dump(hafiza, f, indent=4)
+  os.replace(gecici, MERKEZI_HAFIZA_DOSYASI)
 
 
 def piyasa_zaman_kontrolu():
@@ -792,6 +787,7 @@ def run_scanner(provider=None):
   tum_hafiza = hafiza_yukle()
   toplanan_sinyaller = []
   hafiza_degisti = False
+  verisiz = []
 
   chunk_size = 40
   stock_chunks = [STOCKS[i:i + chunk_size] for i in range(0, len(STOCKS), chunk_size)]
@@ -839,8 +835,9 @@ def run_scanner(provider=None):
             if mum is not None:
               # Aynı hareket tekrar gönderilmez, yeni kırılım/kesişim beklemeden gönderilir
               eski_mum = mevcut_kayit.get("mum")
-              mevcut_kayit["mum"] = mum
-              if not is_manual_run and ayni_hareket_mi(eski_mum, mum):
+              ayni = ayni_hareket_mi(eski_mum, mum)
+              mevcut_kayit["mum"] = max(eski_mum, mum) if ayni else mum
+              if ayni and not is_manual_run:
                 return False
             elif not is_manual_run and simdi_epoch - mevcut_kayit.get("zaman", 0) <= COOLDOWN_SECONDS:
               return False
@@ -858,6 +855,10 @@ def run_scanner(provider=None):
           return True
 
         ham_15m = provider.extract_ticker_df(df_15m_all, clean_ticker, chunk)
+        if ham_15m.empty:
+          verisiz.append(temiz_isim)
+          print(f"  > {clean_ticker} inceleniyor... [VERİ YOK]")
+          continue
         df_1h = son_bos_mumu_at(saatlik_mum_uret(ham_15m))
         if passes_fast_prefilter(df_1h, min_bars=40) and (is_manual_run or veri_bugunun_mu(df_1h)):
           ind_1h = build_1h_indicators(df_1h)
@@ -914,7 +915,7 @@ def run_scanner(provider=None):
           guncel_fiyat = provider.get_live_price(clean_ticker, guncel_fiyat)
 
           strats_upper_chk = [s.upper() for s in tetiklenen_str]
-          has_both_1h_chk = ("DELİRDİ 1 SAAT" in strats_upper_chk) and ("1 SAAT YAKALA" in strats_upper_chk or "ÖNCÜ KIRILIM" in strats_upper_chk)
+          has_both_1h_chk = ("DELİRDİ 1 SAAT" in strats_upper_chk) and ("1 SAAT YAKALA" in strats_upper_chk)
           strat_count_chk = len(tetiklenen_str)
 
           if has_both_1h_chk:
@@ -950,6 +951,9 @@ def run_scanner(provider=None):
         print(f"  > Hata oluştu ({clean_ticker}): {e}")
         continue
 
+  if verisiz:
+    print(f"\n[Uyarı] {len(verisiz)} hissenin verisi alınamadı, taranmadı: {', '.join(verisiz)}")
+
   if hafiza_degisti:
     hafiza_kaydet(tum_hafiza)
 
@@ -963,7 +967,7 @@ def run_scanner(provider=None):
 
       for item in alt_grup:
         strats_upper = [s.upper() for s in item["stratejiler"]]
-        has_both_1h = ("DELİRDİ 1 SAAT" in strats_upper) and ("1 SAAT YAKALA" in strats_upper or "ÖNCÜ KIRILIM" in strats_upper)
+        has_both_1h = ("DELİRDİ 1 SAAT" in strats_upper) and ("1 SAAT YAKALA" in strats_upper)
         strat_count = len(item["stratejiler"])
 
         if has_both_1h:
