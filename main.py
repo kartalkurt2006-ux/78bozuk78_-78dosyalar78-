@@ -16,11 +16,8 @@ VERI_GECIKME_DK = 15  # Yahoo BIST verisinin tahmini gecikmesi (dakika)
 MIN_GECEN_DK = 15  # Hacim tahmini en fazla 60/15 = 4 kat büyütülür
 GELISMIS_DALGA = False  # True: 1 saatlik taramalarda sabit kutu + dalga puanı şartı aranır
 DALGA_MIN_PUAN = 60  # GELISMIS_DALGA açıkken gereken en düşük dalga puanı (0-100)
-BULUT_MIN_SART = 3  # Bulut Kırılımı: 4 işaretten en az kaçı tutmalı
-BULUT_MAX_GUNLUK = 7.0  # Hisse o gün bundan fazla (%) yükseldiyse Bulut Kırılımı gelmez
-ONCU_HACIM = 2.5  # Öncü Kırılım: son iki 15 dakikalık mumun hacmi normalin en az kaç katı
-ONCU_MAX_GUNLUK = 7.0  # Hisse o gün bundan fazla (%) yükseldiyse Öncü Kırılım gelmez
-HULL_PENCERE = 3  # Hull Bulut: HMA9, Span A'yı en fazla kaç mum önce kesmiş olabilir
+DALGA26_KUTU = 26  # Dalga 26: kutu uzunluğu (1 saatlik mum)
+DALGA26_ONAY_SURESI = 27  # Onay, kırılımdan sonra en fazla kaç mum içinde aranır (~3 gün)
 LOOKBACK_1H = 2  # 1 saatlikte kırılım en fazla kaç mum önce olabilir (eskiden 3)
 TZ_TR = pytz.timezone("Europe/Istanbul")
 
@@ -135,10 +132,8 @@ class YFinanceMarketDataProvider:
         )
         if df_all is not None and not df_all.empty:
           return df_all
-        print(f"  [Uyarı] Yahoo boş veri döndürdü ({interval}, Deneme {attempt}/{self.max_retries})")
       except Exception as e:
         print(f"  [Uyarı] İndirme hatası ({interval}, Deneme {attempt}/{self.max_retries}): {e}")
-      if attempt < self.max_retries:
         time.sleep(2 * attempt)
     return pd.DataFrame()
 
@@ -211,20 +206,9 @@ def saatlik_mum_uret(df_15m):
   zaman = (zaman.tz_localize("UTC") if zaman.tz is None else zaman).tz_convert(TZ_TR)
   saat = np.clip(zaman.hour, 10, 17)
   mum = zaman.normalize() + pd.to_timedelta(saat, unit="h")
-  saatlik = df.groupby(mum).agg(
+  return df.groupby(mum).agg(
       {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
   )
-
-  # TradingView'de günde 9 mum var; Yahoo geçmiş günlerin 18:00 kapanış mumunu vermiyor.
-  # Bulut kaymasın diye biten günlere son fiyatla, hacimsiz bir 18:00 mumu eklenir.
-  gun = saatlik.index.normalize()
-  son_fiyat = saatlik["Close"].groupby(gun).last().iloc[:-1]
-  if len(son_fiyat):
-    kapanis = pd.DataFrame({k: son_fiyat for k in ("Open", "High", "Low", "Close")})
-    kapanis["Volume"] = 0.0
-    kapanis.index = son_fiyat.index + pd.Timedelta(hours=18)
-    saatlik = pd.concat([saatlik, kapanis]).sort_index()
-  return saatlik
 
 
 def mum_zamani(df):
@@ -324,6 +308,16 @@ def calculate_mfi(high, low, close, volume, period=14):
     return pd.Series(50.0, index=close.index)
 
 
+def calculate_cmf(high, low, close, volume, period=20):
+  try:
+    mf_multiplier = ((close - low) - (high - close)) / (high - low + 1e-10)
+    mf_volume = mf_multiplier * volume
+    cmf = mf_volume.rolling(period).sum() / (volume.rolling(period).sum() + 1e-10)
+    return cmf
+  except Exception:
+    return pd.Series(0.0, index=close.index)
+
+
 def get_wave_position(df):
   try:
     close = df["Close"].values
@@ -381,30 +375,6 @@ def check_wave_margins(df, lookback=3, threshold_multiplier=0.80):
     return triggered, current_pos
   except Exception:
     return False, 50.0
-
-
-def ayni_hareket_mi(eski, yeni):
-  """Aynı gün, aynı ya da bitişik mumdaki kırılım aynı yükselişin devamı sayılır."""
-  if not eski:
-    return False
-  if eski == yeni:
-    return True
-  try:
-    a, b = pd.Timestamp(eski), pd.Timestamp(yeni)
-    return a.date() == b.date() and b - a <= pd.Timedelta(hours=1)
-  except Exception:
-    return False
-
-
-def kirilim_mumu(df, lookback):
-  """check_wave_margins'in yakaladığı en son %80 kırılımının mumu (tekrar bildirimi önlemek için)."""
-  close = df["Close"].to_numpy(dtype=float)
-  tepe, dip = df["High"].iloc[-34:].max(), df["Low"].iloc[-34:].min()
-  esik = dip + (tepe - dip) * 0.80
-  for i in range(1, lookback + 1):
-    if len(close) > i and close[-i - 1] <= esik < close[-i]:
-      return str(df.index[-i])
-  return None
 
 
 def dalga_analizi(df, rvol=0.0, lookback=2, esik=0.80):
@@ -470,11 +440,8 @@ def build_1h_indicators(df_1h):
 
   rvol_1h = (volume_1h / volume_1h.rolling(20).mean()).iloc[-1]
   # Kapanmamış mum: hacmi tam saate oranla, önceki 20 mumun ortalamasıyla kıyasla
-  onceki_hacim = volume_1h.iloc[:-1]
-  onceki_hacim = onceki_hacim[onceki_hacim > 0].iloc[-20:]  # Hacimsiz 18:00 mumları ortalamayı düşürmesin
   rvol_tahmini_1h = (
-      volume_1h.iloc[-1] * hacim_carpani_1h(df_1h) / (onceki_hacim.mean() + 1e-10)
-      if len(onceki_hacim) else 0.0
+      volume_1h.iloc[-1] * hacim_carpani_1h(df_1h) / (volume_1h.iloc[-21:-1].mean() + 1e-10)
   )
   wave_breakout_1h, konum_1h = check_wave_margins(df_1h, lookback=LOOKBACK_1H, threshold_multiplier=0.80)
   dalga_tetik, dalga_puan = dalga_analizi(df_1h, rvol_tahmini_1h, LOOKBACK_1H)
@@ -515,181 +482,191 @@ def build_1h_indicators(df_1h):
   }
 
 
-# =========================================================================
-# ☁️ BULUT KIRILIMI (1 saatlik: 34 mumluk kutu + bulut, Span A, DI, MFI)
-# =========================================================================
-def scan_bulut_kirilimi(df, pencere=3):
-  """Zorunlu: fiyat önceki 34 mumluk kutunun %80'inin üstünde. Ayrıca 4 işaretten en az BULUT_MIN_SART'ı.
+def build_15m_indicators(df_15m):
+  """15 dakikalık zaman dilimi indikatörlerini tek seferde hesaplar (1h ile karışmaz)."""
+  close_15m = df_15m["Close"]
+  high_15m = df_15m["High"]
+  low_15m = df_15m["Low"]
+  volume_15m = df_15m["Volume"]
 
-  Sinyal varsa {"sart", "kutu", "gunluk"} döner, yoksa None.
+  rsi_15m = calculate_rsi(close_15m).iloc[-1]
+
+  mfi_ser_15m = calculate_mfi(high_15m, low_15m, close_15m, volume_15m, 14)
+  mfi_15m = mfi_ser_15m.iloc[-1]
+
+  rvol_ser_15m = volume_15m / volume_15m.rolling(window=20).mean()
+  rvol_15m = rvol_ser_15m.iloc[-1] if not pd.isna(rvol_ser_15m.iloc[-1]) else 1.0
+
+  plus_di_ser_15m, minus_di_ser_15m = calculate_di(high_15m, low_15m, close_15m)
+  plus_di_15m = plus_di_ser_15m.iloc[-1]
+  minus_di_15m = minus_di_ser_15m.iloc[-1]
+
+  cmf_15m = calculate_cmf(high_15m, low_15m, close_15m, volume_15m, 20)
+  son_cmf = cmf_15m.iloc[-1]
+
+  hma5_15m = calculate_hma(close_15m, 5)
+  hma9_15m = calculate_hma(close_15m, 9)
+  hma20_15m = calculate_hma(close_15m, 20)
+  hma20_15m_curr = hma20_15m.iloc[-1] if not hma20_15m.empty else np.nan
+
+  tenkan_9 = (high_15m.rolling(9).max() + low_15m.rolling(9).min()) / 2
+  kijun_26 = (high_15m.rolling(26).max() + low_15m.rolling(26).min()) / 2
+  senkou_span_a = (tenkan_9 + kijun_26) / 2
+  senkou_span_b = (high_15m.rolling(52).max() + low_15m.rolling(52).min()) / 2
+
+  wave_triggered_15m, konum_15m = check_wave_margins(df_15m, lookback=3, threshold_multiplier=0.80)
+
+  wave_sequence = [4, 8, 5, 8, 9]
+  total_cycle = sum(wave_sequence)
+  recent_high_15m = high_15m.iloc[-total_cycle:].max()
+  recent_low_15m = low_15m.iloc[-total_cycle:].min()
+  margin_range_15m = recent_high_15m - recent_low_15m
+  rvol_eff_curr = rvol_15m if rvol_15m > 0 else 1e-5
+  wave_efficiency_15m = margin_range_15m / rvol_eff_curr
+
+  return {
+      "close": close_15m,
+      "high": high_15m,
+      "low": low_15m,
+      "volume": volume_15m,
+      "close_curr": close_15m.iloc[-1],
+      "rsi": rsi_15m,
+      "mfi_ser": mfi_ser_15m,
+      "mfi": mfi_15m,
+      "rvol": rvol_15m,
+      "plus_di_ser": plus_di_ser_15m,
+      "minus_di_ser": minus_di_ser_15m,
+      "plus_di": plus_di_15m,
+      "minus_di": minus_di_15m,
+      "cmf": son_cmf,
+      "hma5": hma5_15m,
+      "hma9": hma9_15m,
+      "hma20": hma20_15m,
+      "hma20_curr": hma20_15m_curr,
+      "span_a": senkou_span_a,
+      "span_b": senkou_span_b,
+      "wave_triggered": wave_triggered_15m,
+      "konum": konum_15m,
+      "wave_efficiency": wave_efficiency_15m,
+  }
+
+
+# =========================================================================
+# 🌿 ÇEKİRGE STRATEJİSİ (Ön Hesaplanmış 15m + 1h İndikatörleri Kullanır)
+# =========================================================================
+def scan_cekirge(ind_15m, ind_1h):
+  try:
+    if ind_15m is None or ind_1h is None:
+      return False
+
+    hma20_1h = ind_1h["hma20"]
+    if hma20_1h.empty or pd.isna(ind_1h["hma20_curr"]):
+      return False
+
+    makro_onay = (
+        (ind_1h["efficiency"] > 0.35)
+        and (ind_1h["plus_di"] > 25.0)
+        and (ind_1h["close_curr"] > ind_1h["hma20_curr"])
+    )
+    if not makro_onay:
+      return False
+
+    close_15m = ind_15m["close"]
+    high_15m = ind_15m["high"]
+    low_15m = ind_15m["low"]
+    mfi_15m = ind_15m["mfi_ser"]
+
+    mfi_60_sarti = (mfi_15m.iloc[-12:] > 60.0).any()
+
+    lowest_k = low_15m.rolling(14).min()
+    highest_k = high_15m.rolling(14).max()
+    stoch_k = 100 * (close_15m - lowest_k) / (highest_k - lowest_k + 1e-10)
+    stoch_esnek = (stoch_k.iloc[-1] <= 25.0) or (stoch_k.iloc[-1] > stoch_k.iloc[-2])
+
+    hma9_15m = ind_15m["hma9"]
+    if hma9_15m.empty or len(hma9_15m) < 2:
+      return False
+
+    span_a = ind_15m["span_a"]
+    span_b = ind_15m["span_b"]
+
+    hma_span_a = (
+        (hma9_15m.iloc[-2] <= span_a.iloc[-2] and hma9_15m.iloc[-1] > span_a.iloc[-1])
+        or (hma9_15m.iloc[-1] > span_a.iloc[-1])
+    )
+
+    bulut_kalinligi = (span_a - span_b).abs()
+    daralan_bulut = bulut_kalinligi.iloc[-1] < bulut_kalinligi.rolling(20).mean().iloc[-1]
+
+    sma20 = close_15m.rolling(20).mean()
+    std20 = close_15m.rolling(20).std()
+    band_width = ((sma20 + (std20 * 2)) - (sma20 - (std20 * 2))) / (sma20 + 1e-10)
+    bb_squeeze = band_width.iloc[-1] < band_width.rolling(20).mean().iloc[-1]
+    bb_orta_ustu = close_15m.iloc[-1] >= sma20.iloc[-1]
+
+    mikro_tetik = (bb_squeeze or bb_orta_ustu or daralan_bulut) and hma_span_a and mfi_60_sarti and stoch_esnek
+    return makro_onay and mikro_tetik
+  except Exception as e:
+    print(f"  [Hata] scan_cekirge: {e}")
+    return False
+
+
+# =========================================================================
+# 🌊 DALGA 26 (1 saatlik, iki aşamalı: Hazırlanıyor -> Onaylandı)
+# =========================================================================
+def scan_dalga26(df, pencere=2):
+  """HAZIRLANIYOR: 26 mumluk kutunun %80'i yukarı kırıldı, fiyat Span A üstünde, +DI > 20.
+  ONAYLANDI: son kırılımdan sonra fiyat Span B'nin de üstünde ve MFI > 60.
+
+  {"hazir": mum, "onay": mum, "kutu", "gunluk", "di", "mfi"} döner. Aşama yoksa mum None'dır.
   """
   try:
-    if len(df) < 95:
+    if len(df) < 80:
       return None
     h, l, c, v = df["High"], df["Low"], df["Close"], df["Volume"]
-    fiyat = float(c.iloc[-1])
 
-    # Zorunlu şart: son mum hariç 34 mumluk kutunun %80'i
-    tepe, dip = float(h.iloc[-35:-1].max()), float(l.iloc[-35:-1].min())
-    if tepe <= dip:
+    def orta(k):
+      return (h.rolling(k).max() + l.rolling(k).min()) / 2
+
+    # Kutu son mumu içermez; fiyat yükselince sınır kaymaz
+    tepe = h.rolling(DALGA26_KUTU).max().shift(1)
+    dip = l.rolling(DALGA26_KUTU).min().shift(1)
+    sinir = dip + 0.80 * (tepe - dip)
+    span_a = ((orta(9) + orta(26)) / 2).shift(25)  # Grafikteki hizada
+    span_b = orta(52).shift(25)
+    arti, _ = calculate_di(h, l, c)
+    mfi = calculate_mfi(h, l, c, v, 14)
+
+    hazir = (c > sinir) & (c.shift(1) <= sinir) & (c > span_a) & (arti > 20)
+    ust = (c > span_a) & (c > span_b) & (arti > 20) & (mfi > 60)
+    yakin_kirilim = hazir.astype(float).rolling(DALGA26_ONAY_SURESI, min_periods=1).max() > 0
+    onay = ust & yakin_kirilim
+    onay = onay & ~onay.shift(1, fill_value=False)  # Yalnızca onayın ilk oluştuğu mum
+
+    def son_mum(x):
+      yer = np.flatnonzero(x.iloc[-pencere:].to_numpy())
+      return str(df.index[len(df) - min(pencere, len(df)) + yer[-1]]) if len(yer) else None
+
+    # Kırılımdan geri düşmüşse (son fiyat Span A altında) bildirme
+    if c.iloc[-1] <= span_a.iloc[-1]:
       return None
-    kutu = (fiyat - dip) / (tepe - dip) * 100
-    if kutu <= 80.0:
+    sonuc = {"hazir": son_mum(hazir), "onay": son_mum(onay)}
+    if not sonuc["hazir"] and not sonuc["onay"]:
       return None
 
-    # Geç kalma koruması: önceki günün kapanışına göre artış
     zaman = pd.DatetimeIndex(df.index)
     zaman = zaman.tz_localize("UTC") if zaman.tz is None else zaman
     gun = zaman.tz_convert(TZ_TR).date
     onceki = c[gun != gun[-1]]
-    if onceki.empty:
-      return None
-    gunluk = (fiyat / float(onceki.iloc[-1]) - 1) * 100
-    if gunluk > BULUT_MAX_GUNLUK:
-      return None
-
-    def son(x):
-      return bool(x.iloc[-pencere:].any())
-
-    def kesis(x, y):
-      return (x > y) & (x.shift(1) <= y.shift(1))
-
-    def orta(k):
-      return (h.rolling(k).max() + l.rolling(k).min()) / 2
-
-    span_a = (orta(9) + orta(26)) / 2
-    kalinlik = (span_a - orta(52)).abs().shift(1)
-    span_a_grafik = span_a.shift(25)  # Grafikte fiyatın hizasında görünen Span A
-    daralma = son(kalinlik <= 0.5 * kalinlik.rolling(15).max())
-    span_ok = son(kesis(c, span_a_grafik)) and fiyat > span_a_grafik.iloc[-1]
-
-    yuk, dus = h.diff(), -l.diff()
-    arti = yuk.where((yuk > dus) & (yuk > 0), 0.0).ewm(alpha=1 / 14, adjust=False).mean()
-    eksi = dus.where((dus > yuk) & (dus > 0), 0.0).ewm(alpha=1 / 14, adjust=False).mean()
-    di_ok = son(kesis(arti, eksi)) and arti.iloc[-1] > eksi.iloc[-1]
-
-    mfi = calculate_mfi(h, l, c, v, 14)
-    mfi_ok = son((mfi > 50) & (mfi.shift(1) <= 50)) and mfi.iloc[-1] > 50
-
-    sart = sum(bool(x) for x in (daralma, span_ok, di_ok, mfi_ok))
-    if sart < BULUT_MIN_SART:
-      return None
-    return {"sart": sart, "kutu": kutu, "gunluk": gunluk}
+    fiyat = float(c.iloc[-1])
+    genislik = float(tepe.iloc[-1] - dip.iloc[-1])
+    sonuc["kutu"] = (fiyat - float(dip.iloc[-1])) / genislik * 100 if genislik > 0 else 100.0
+    sonuc["gunluk"] = (fiyat / float(onceki.iloc[-1]) - 1) * 100 if len(onceki) else 0.0
+    sonuc["di"] = float(arti.iloc[-1])
+    sonuc["mfi"] = float(mfi.iloc[-1])
+    return sonuc
   except Exception as e:
-    print(f"  [Hata] scan_bulut_kirilimi: {e}")
-    return None
-
-
-# =========================================================================
-# 🟩 HULL BULUT (1 saatlik: HMA9, Span A'yı yukarı keser)
-# =========================================================================
-def scan_hull_bulut(df):
-  """HMA9 son HULL_PENCERE mumda Span A'yı yukarı kesti, fiyat Span A üstünde,
-  +DI > 20 ve +DI > -DI, MFI > 60. Span A, TradingView grafiğindeki hizadadır.
-
-  Sinyal varsa {"mum", "hma", "span_a", "di", "mfi"} döner, yoksa None.
-  """
-  try:
-    if len(df) < 60:
-      return None
-    h, l, c, v = df["High"], df["Low"], df["Close"], df["Volume"]
-
-    def orta(k):
-      return (h.rolling(k).max() + l.rolling(k).min()) / 2
-
-    span_a = ((orta(9) + orta(26)) / 2).shift(25)
-    hma = calculate_hma(c, 9)
-    kesis = ((hma > span_a) & (hma.shift(1) <= span_a.shift(1))).to_numpy()
-    yer = np.flatnonzero(kesis[-HULL_PENCERE:])
-    if not len(yer):
-      return None
-    a, m = float(span_a.iloc[-1]), float(hma.iloc[-1])
-    if not (m > a and float(c.iloc[-1]) > a):
-      return None
-
-    arti, eksi = calculate_di(h, l, c)
-    mfi = float(calculate_mfi(h, l, c, v, 14).iloc[-1])
-    di = float(arti.iloc[-1])
-    if not (di > 20 and di > float(eksi.iloc[-1]) and mfi > 60):
-      return None
-    mum = str(df.index[len(df) - HULL_PENCERE + yer[-1]])
-    return {"mum": mum, "hma": m, "span_a": a, "di": di, "mfi": mfi}
-  except Exception as e:
-    print(f"  [Hata] scan_hull_bulut: {e}")
-    return None
-
-
-# =========================================================================
-# 🚀 ÖNCÜ KIRILIM (1 saatlik kırılımı 15 dakikalık hacimle erken yakalar)
-# =========================================================================
-def onbes_dk_duzenle(df_15m):
-  """TradingView düzeni: açılış eşleşmesi 10:00 mumuna katılır, biten günlere 18:00 mumu eklenir."""
-  df = df_15m.dropna(subset=["Open", "High", "Low", "Close"])
-  zaman = pd.DatetimeIndex(df.index)
-  zaman = (zaman.tz_localize("UTC") if zaman.tz is None else zaman).tz_convert(TZ_TR)
-  gun = zaman.normalize()
-  dakika = np.clip(zaman.hour * 60 + zaman.minute, 600, 1065)
-  mum = gun + pd.to_timedelta(dakika, unit="min")
-  q = df.groupby(mum).agg(
-      {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}
-  )
-  son_fiyat = q["Close"].groupby(q.index.normalize()).last().iloc[:-1]
-  if len(son_fiyat):
-    kapanis = pd.DataFrame({k: son_fiyat for k in ("Open", "High", "Low", "Close")})
-    kapanis["Volume"] = 0.0
-    kapanis.index = son_fiyat.index + pd.Timedelta(hours=18)
-    q = pd.concat([q, kapanis]).sort_index()
-  return q
-
-
-def scan_oncu_kirilim(ham_15m, df_1h):
-  """Fiyat, 1 saatlik 34 mumluk kutunun %80'ini ya da tepesini son 30 dakikada kırdı; hacim
-  normalin ONCU_HACIM katı, fiyat 1 saatlik Span A üstünde, mum üst yarısında kapandı.
-
-  Son ve bir önceki 15 dakikalık muma bakar. Sinyal varsa dict, yoksa None döner.
-  """
-  try:
-    q = onbes_dk_duzenle(ham_15m)
-    if len(q) < 60 or len(df_1h) < 60:
-      return None
-    h1, l1 = df_1h["High"], df_1h["Low"]
-
-    def orta(k):
-      return (h1.rolling(k).max() + l1.rolling(k).min()) / 2
-
-    span_a = ((orta(9) + orta(26)) / 2).shift(25).to_numpy()
-    tepe_s = h1.rolling(34).max().to_numpy()
-    dip_s = l1.rolling(34).min().to_numpy()
-    bitis_1h = df_1h.index + pd.Timedelta(hours=1)
-    c, h, l, v = (q[k].to_numpy(dtype=float) for k in ("Close", "High", "Low", "Volume"))
-    gun = q.index.normalize()
-
-    for geri in (1, 2):
-      n = len(q) - geri
-      if gun[n] != gun[-1]:
-        continue
-      k = bitis_1h.searchsorted(q.index[n] + pd.Timedelta(minutes=15), side="right") - 1
-      if k < 59 or np.isnan(span_a[k]):
-        continue
-      sinir = dip_s[k] + 0.80 * (tepe_s[k] - dip_s[k])
-      kirdi = (c[n] > sinir and c[n - 2] <= sinir) or (c[n] > tepe_s[k] and c[n - 2] <= tepe_s[k])
-      if not kirdi or c[n] <= span_a[k] or c[-1] <= max(sinir, span_a[k]):
-        continue
-      if (c[n] - l[n]) / max(h[n] - l[n], 1e-9) < 0.5:
-        continue
-      eski = v[max(0, n - 34):n - 1]
-      eski = eski[eski > 0]
-      if len(eski) < 12:
-        continue
-      hacim = (v[n] + v[n - 1]) / 2 / eski.mean()
-      onceki = c[gun < gun[n]]
-      gunluk = (c[n] / onceki[-1] - 1) * 100 if len(onceki) else 0.0
-      if hacim < ONCU_HACIM or gunluk > ONCU_MAX_GUNLUK:
-        continue
-      return {"mum": str(q.index[n].floor("h")), "hacim": hacim, "gunluk": gunluk, "sinir": sinir}
-    return None
-  except Exception as e:
-    print(f"  [Hata] scan_oncu_kirilim: {e}")
+    print(f"  [Hata] scan_dalga26: {e}")
     return None
 
 
@@ -727,11 +704,8 @@ def hafiza_yukle():
 
 
 def hafiza_kaydet(hafiza):
-  # Önce geçici dosyaya yazılır; yazarken kesilirse eski hafıza bozulmaz
-  gecici = f"{MERKEZI_HAFIZA_DOSYASI}.{os.getpid()}.tmp"
-  with open(gecici, "w") as f:
+  with open(MERKEZI_HAFIZA_DOSYASI, "w") as f:
     json.dump(hafiza, f, indent=4)
-  os.replace(gecici, MERKEZI_HAFIZA_DOSYASI)
 
 
 def piyasa_zaman_kontrolu():
@@ -787,7 +761,6 @@ def run_scanner(provider=None):
   tum_hafiza = hafiza_yukle()
   toplanan_sinyaller = []
   hafiza_degisti = False
-  verisiz = []
 
   chunk_size = 40
   stock_chunks = [STOCKS[i:i + chunk_size] for i in range(0, len(STOCKS), chunk_size)]
@@ -811,13 +784,12 @@ def run_scanner(provider=None):
       temiz_isim = clean_ticker.replace(".IS", "")
       tetiklenen_str = []
       tetiklenen_kurallar = []
-      bulut = None
-      hull = None
-      oncu = None
+      dalga26 = None
       guncel_fiyat = 0.0
       toplam_puan = 0.0
 
       ind_1h = None
+      ind_15m = None
 
       try:
         def kayit_guncelle(kural_adi, mum=None):
@@ -833,12 +805,10 @@ def run_scanner(provider=None):
             mevcut_kayit["son_fiyat"] = guncel_fiyat
             mevcut_kayit["tekrar_sayisi"] = mevcut_kayit.get("tekrar_sayisi", 1) + 1
             if mum is not None:
-              # Aynı hareket tekrar gönderilmez, yeni kırılım/kesişim beklemeden gönderilir
-              eski_mum = mevcut_kayit.get("mum")
-              ayni = ayni_hareket_mi(eski_mum, mum)
-              mevcut_kayit["mum"] = max(eski_mum, mum) if ayni else mum
-              if ayni and not is_manual_run:
+              # Aynı kırılım tekrar gönderilmez, yeni kırılım beklemeden gönderilir
+              if not is_manual_run and mevcut_kayit.get("mum") == mum:
                 return False
+              mevcut_kayit["mum"] = mum
             elif not is_manual_run and simdi_epoch - mevcut_kayit.get("zaman", 0) <= COOLDOWN_SECONDS:
               return False
             mevcut_kayit["zaman"] = simdi_epoch
@@ -855,10 +825,6 @@ def run_scanner(provider=None):
           return True
 
         ham_15m = provider.extract_ticker_df(df_15m_all, clean_ticker, chunk)
-        if ham_15m.empty:
-          verisiz.append(temiz_isim)
-          print(f"  > {clean_ticker} inceleniyor... [VERİ YOK]")
-          continue
         df_1h = son_bos_mumu_at(saatlik_mum_uret(ham_15m))
         if passes_fast_prefilter(df_1h, min_bars=40) and (is_manual_run or veri_bugunun_mu(df_1h)):
           ind_1h = build_1h_indicators(df_1h)
@@ -866,47 +832,98 @@ def run_scanner(provider=None):
           guncel_fiyat = close_curr_1h
 
           rsi_1h = ind_1h["rsi"]
+          mfi_1h = ind_1h["mfi"]
           plus_di_1h = ind_1h["plus_di"]
           rvol_1h = ind_1h["rvol_tahmini"]
           wave_breakout_1h = ind_1h["wave_breakout"]
+          hma20_1h = ind_1h["hma20"]
           hma20_1h_curr = ind_1h["hma20_curr"]
-
-          # Aynı kırılım bir kez bildirilir; yeni kırılım beklemeden bildirilir
-          kirilim = kirilim_mumu(df_1h, LOOKBACK_1H)
+          close_1h = ind_1h["close"]
 
           # 1 Saat Yakala
-          yakala_var = bool((not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rsi_1h > 50) and (plus_di_1h > 25) and wave_breakout_1h)
+          if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rsi_1h > 50) and (plus_di_1h > 25) and wave_breakout_1h:
+            if kayit_guncelle("1h_dalga_gorsel"):
+              tetiklenen_str.append("1 Saat Yakala")
+              toplam_puan += 25.0
+
           # DELİRDİ 1 Saat
-          delirdi_var = bool((not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 2.0) and wave_breakout_1h)
+          if (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 2.0) and wave_breakout_1h:
+            if kayit_guncelle("deli_gitan_1h"):
+              tetiklenen_str.append("DELİRDİ 1 Saat")
+              toplam_puan += 35.0
 
-          # 🚀 ÖNCÜ KIRILIM
-          oncu = scan_oncu_kirilim(ham_15m, df_1h)
-          oncu_yeni = bool(oncu) and kayit_guncelle("oncu_kirilim", oncu["mum"])
+          # 🦁 ASLAN 1 SAAT KONTROLÜ (+DI>=35, MFI>=60, HMA20)
+          try:
+            if (not hma20_1h.empty) and (len(hma20_1h) >= 2) and (not pd.isna(hma20_1h_curr)) and (not pd.isna(hma20_1h.iloc[-2])):
+              hma20_fiyatin_altinda = close_curr_1h >= hma20_1h_curr
+              hma20_yeni_kesis = (close_1h.iloc[-2] <= hma20_1h.iloc[-2]) and (close_curr_1h > hma20_1h_curr)
+              aslan_hma20_ok = hma20_fiyatin_altinda or hma20_yeni_kesis
 
-          yakala_yeni = yakala_var and kayit_guncelle("1h_dalga_gorsel", kirilim)
-          delirdi_yeni = delirdi_var and kayit_guncelle("deli_gitan_1h", kirilim)
-          # Biri yeni geldiğinde diğeri de hâlâ geçerliyse birlikte yazılır (ÇİFTE ALARM)
-          if yakala_yeni or (delirdi_yeni and yakala_var):
-            tetiklenen_str.append("1 Saat Yakala")
-            toplam_puan += 25.0
-          if delirdi_yeni or ((yakala_yeni or oncu_yeni) and delirdi_var):
-            tetiklenen_str.append("DELİRDİ 1 Saat")
-            toplam_puan += 35.0
-          if oncu_yeni or (delirdi_yeni and oncu):
-            tetiklenen_str.append("ÖNCÜ KIRILIM")
-            toplam_puan += 40.0
+              aslan_di_ok = (not pd.isna(plus_di_1h)) and (plus_di_1h >= 35.0)
+              aslan_mfi_ok = (not pd.isna(mfi_1h)) and (mfi_1h >= 60.0)
 
-          # ☁️ BULUT KIRILIMI
-          bulut = scan_bulut_kirilimi(df_1h)
-          if bulut and kayit_guncelle("bulut_kirilimi_1h"):
-            tetiklenen_str.append("BULUT KIRILIMI")
-            toplam_puan += 40.0
+              if aslan_di_ok and aslan_mfi_ok and aslan_hma20_ok:
+                if kayit_guncelle("aslan_1h"):
+                  tetiklenen_str.append("Aslan 1 saat")
+                  toplam_puan += 30.0
+          except Exception as e:
+            print(f"  [Hata] Aslan 1h ({clean_ticker}): {e}")
 
-          # 🟩 HULL BULUT
-          hull = scan_hull_bulut(df_1h)
-          if hull and kayit_guncelle("hull_bulut_1h", hull["mum"]):
-            tetiklenen_str.append("HULL BULUT")
-            toplam_puan += 25.0
+          # 🌊 DALGA 26
+          dalga26 = scan_dalga26(df_1h)
+          if dalga26:
+            if dalga26["onay"] and kayit_guncelle("dalga26_onay", dalga26["onay"]):
+              tetiklenen_str.append("DALGA 26 ONAYLANDI")
+              toplam_puan += 40.0
+
+        df_15m = son_bos_mumu_at(ham_15m.iloc[-240:])  # 15m taramaları eskisi gibi son ~7 günü kullanır
+        if passes_fast_prefilter(df_15m, min_bars=40) and (is_manual_run or veri_bugunun_mu(df_15m)):
+          ind_15m = build_15m_indicators(df_15m)
+          if guncel_fiyat == 0.0:
+            guncel_fiyat = ind_15m["close_curr"]
+
+          mfi_15m = ind_15m["mfi"]
+          mfi_ser_15m = ind_15m["mfi_ser"]
+          plus_di_15m = ind_15m["plus_di"]
+          plus_di_ser_15m = ind_15m["plus_di_ser"]
+          minus_di_ser_15m = ind_15m["minus_di_ser"]
+          rvol_15m = ind_15m["rvol"]
+          hma9_15m = ind_15m["hma9"]
+          senkou_span_a = ind_15m["span_a"]
+
+          # 🌿 ÇEKİRGE KONTROLÜ
+          if ind_1h is not None:
+            if scan_cekirge(ind_15m, ind_1h):
+              if kayit_guncelle("cekirge_15m"):
+                tetiklenen_str.append("ÇEKİRGE")
+                toplam_puan += 45.0
+
+          # 🟢 TEHLİKELİ HİBRİT KONTROLÜ
+          try:
+            if ind_1h is not None:
+              if ind_1h["plus_di"] > 25.0:
+                if not hma9_15m.empty and len(hma9_15m) >= 2 and len(senkou_span_a) >= 2:
+                  hma9_esnek = (
+                      (hma9_15m.iloc[-2] <= senkou_span_a.iloc[-2] and hma9_15m.iloc[-1] > senkou_span_a.iloc[-1])
+                      or (hma9_15m.iloc[-1] > senkou_span_a.iloc[-1])
+                  )
+                  di_kesisim_15m = (
+                      (plus_di_ser_15m.iloc[-2] <= minus_di_ser_15m.iloc[-2])
+                      and (plus_di_ser_15m.iloc[-1] > minus_di_ser_15m.iloc[-1])
+                  )
+                  di_15m_kosul = (plus_di_15m > 20.0) or di_kesisim_15m
+                  hibrit_mfi_onay = (
+                      (mfi_ser_15m.iloc[-12:] > 70).any()
+                      and (mfi_ser_15m.iloc[-4:] > 50).all()
+                      and (mfi_15m > 50)
+                  )
+
+                  if hma9_esnek and di_15m_kosul and hibrit_mfi_onay and (rvol_15m >= 0.6):
+                    if kayit_guncelle("dip_hibrit"):
+                      tetiklenen_str.append("TEHLİKELİ HİBRİT")
+                      toplam_puan += 30.0
+          except Exception as e:
+            print(f"  [Hata] Tehlikeli Hibrit ({clean_ticker}): {e}")
 
         if tetiklenen_str:
           if toplam_puan == 0:
@@ -915,7 +932,7 @@ def run_scanner(provider=None):
           guncel_fiyat = provider.get_live_price(clean_ticker, guncel_fiyat)
 
           strats_upper_chk = [s.upper() for s in tetiklenen_str]
-          has_both_1h_chk = ("DELİRDİ 1 SAAT" in strats_upper_chk) and ("1 SAAT YAKALA" in strats_upper_chk)
+          has_both_1h_chk = ("1 SAAT YAKALA" in strats_upper_chk) and ("DELİRDİ 1 SAAT" in strats_upper_chk)
           strat_count_chk = len(tetiklenen_str)
 
           if has_both_1h_chk:
@@ -937,11 +954,16 @@ def run_scanner(provider=None):
               "mfi_1h": ind_1h["mfi"] if ind_1h else 50.0,
               "plus_di_1h": ind_1h["plus_di"] if ind_1h else 0.0,
               "rvol_1h": ind_1h["rvol_tahmini"] if ind_1h else 0.0,
-              "bulut": bulut,
-              "hull": hull,
-              "oncu": oncu,
+              "dalga26": dalga26,
               "dalga_puan": ind_1h["dalga_puan"] if ind_1h else 0.0,
               "konum_1h": ind_1h["konum"] if ind_1h else 50.0,
+              "rsi_15m": ind_15m["rsi"] if ind_15m else 0.0,
+              "konum_15m": ind_15m["konum"] if ind_15m else 50.0,
+              "mfi_15m": ind_15m["mfi"] if ind_15m else 50.0,
+              "plus_di_15m": ind_15m["plus_di"] if ind_15m else 0.0,
+              "roc": 0.0,
+              "cmf": ind_15m["cmf"] if ind_15m else 0.0,
+              "rvol_15m": ind_15m["rvol"] if ind_15m else 1.0,
           })
           print(f"  > {clean_ticker} inceleniyor... 🎯 Sinyal Yakalandı! (Fiyat: ₺{guncel_fiyat:.2f})")
         else:
@@ -950,9 +972,6 @@ def run_scanner(provider=None):
       except Exception as e:
         print(f"  > Hata oluştu ({clean_ticker}): {e}")
         continue
-
-  if verisiz:
-    print(f"\n[Uyarı] {len(verisiz)} hissenin verisi alınamadı, taranmadı: {', '.join(verisiz)}")
 
   if hafiza_degisti:
     hafiza_kaydet(tum_hafiza)
@@ -967,7 +986,7 @@ def run_scanner(provider=None):
 
       for item in alt_grup:
         strats_upper = [s.upper() for s in item["stratejiler"]]
-        has_both_1h = ("DELİRDİ 1 SAAT" in strats_upper) and ("1 SAAT YAKALA" in strats_upper)
+        has_both_1h = ("1 SAAT YAKALA" in strats_upper) and ("DELİRDİ 1 SAAT" in strats_upper)
         strat_count = len(item["stratejiler"])
 
         if has_both_1h:
@@ -983,19 +1002,20 @@ def run_scanner(provider=None):
 
         for strat in item["stratejiler"]:
           strat_upper = strat.upper()
-          if "BULUT KIRILIMI" in strat_upper:
-            b = item["bulut"]
-            mesaj_satirlari.append(f"• ☁️☁️☁️ {strat} ({b['sart']}/4 | Kutu:%{b['kutu']:.0f} | Gün:%{b['gunluk']:+.1f})")
-          elif "HULL BULUT" in strat_upper:
-            b = item["hull"]
-            mesaj_satirlari.append(f"• 🟩🟩🟩 {strat} (HMA9:{b['hma']:.2f} | Span A:{b['span_a']:.2f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f})")
-          elif "ÖNCÜ KIRILIM" in strat_upper:
-            b = item["oncu"]
-            mesaj_satirlari.append(f"• 🚀🚀🚀 {strat} (15d Hacim:{b['hacim']:.1f}x | Gün:%{b['gunluk']:+.1f} | Sınır:{b['sinir']:.2f})")
+          if "DALGA 26" in strat_upper:
+            b = item["dalga26"]
+            simge = "🟢🟢🟢" if "ONAYLANDI" in strat_upper else "🟡🟡🟡"
+            mesaj_satirlari.append(f"• {simge} {strat} (Kutu:%{b['kutu']:.0f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f} | Gün:%{b['gunluk']:+.1f})")
+          elif "ÇEKİRGE" in strat_upper:
+            mesaj_satirlari.append(f"• 🌿🚀🐕 {strat} (MFI:{item['mfi_15m']:.1f} | RVOL:{item['rvol_15m']:.1f} | +DI:{item['plus_di_15m']:.1f})")
+          elif "TEHLİKELİ HİBRİT" in strat_upper:
+            mesaj_satirlari.append(f"• 🟢🟢🟢 {strat} (MFI:{item['mfi_15m']:.1f} | CMF:{item['cmf']:.2f} | Konum:%{item['konum_1h']:.1f})")
           elif "DELİRDİ" in strat_upper and "1 SAAT" in strat_upper:
             mesaj_satirlari.append(f"• 💥💥💥 {strat} (1s RVOL:{item['rvol_1h']:.2f} | 1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f} | Dalga Puanı:{item['dalga_puan']:.0f})")
           elif "1 SAAT YAKALA" in strat_upper:
             mesaj_satirlari.append(f"• ⚫⚫⚫ {strat} (1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f} | Dalga Puanı:{item['dalga_puan']:.0f})")
+          elif "ASLAN 1 SAAT" in strat_upper:
+            mesaj_satirlari.append(f"• 🦁🦁🦁 {strat} (1s MFI:{item['mfi_1h']:.1f} | 1s +DI:{item['plus_di_1h']:.1f})")
           else:
             mesaj_satirlari.append(f"• 🟣 {strat}")
 
