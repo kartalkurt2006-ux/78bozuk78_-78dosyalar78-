@@ -31,6 +31,8 @@ TZ_TR = pytz.timezone("Europe/Istanbul")
 NTFY_URL = "https://ntfy.sh/borsa_senet"
 
 # --- GÜNÜN SEKTÖRLERİ ---
+MESAJ_MAX_HISSE = 6  # Bir mesajdaki en çok hisse sayısı (👑 dışındakiler)
+MESAJ_MAX_BAYT = 3300  # ntfy 4096 bayttan uzun mesajı dosyaya çevirir
 SEKTOR_BASLANGIC = (10, 30)  # Açılış yanıltmasın diye sektörler bu saatten sonra seçilir
 SEKTOR_YENILEME_SN = 3600  # Sıralama en az bu kadar saniyede bir yenilenir
 SEKTOR_MIN_HISSE = 4  # Verisi gelen hisse sayısı bundan azsa sektör yarışmaz
@@ -1091,6 +1093,117 @@ def send_ntfy(message, baslik, deneme=3):
   return False
 
 
+def tarama_satirlari(item):
+  """Hissede tetiklenen taramaların mesaj satırları."""
+  satirlar = []
+  for strat in item["stratejiler"]:
+    strat_upper = strat.upper()
+    if "BULUT KIRILIMI" in strat_upper:
+      b = item["bulut"]
+      satirlar.append(f"• ⚡⚡⚡ {strat} ({b['sart']}/4 | Kutu:%{b['kutu']:.0f} | Gün:%{b['gunluk']:+.1f})")
+    elif "HULL BULUT" in strat_upper:
+      b = item["hull"]
+      satirlar.append(f"• 🟩🟩🟩 {strat} (HMA9:{b['hma']:.2f} | Span A:{b['span_a']:.2f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f})")
+    elif "DALGA 26" in strat_upper:
+      b = item["dalga26"]
+      satirlar.append(f"• 🌊🌊🌊 {strat} (Kutu:%{b['kutu']:.0f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f} | Gün:%{b['gunluk']:+.1f})")
+    elif "ÖNCÜ KIRILIM" in strat_upper:
+      b = item["oncu"]
+      satirlar.append(f"• 🚀🚀🚀 {strat} (15d Hacim:{b['hacim']:.1f}x | Gün:%{b['gunluk']:+.1f} | Sınır:{b['sinir']:.2f})")
+    elif "DELİRDİ" in strat_upper and "1 SAAT" in strat_upper:
+      satirlar.append(f"• 💥💥💥 {strat} (1s RVOL:{item['rvol_1h']:.2f} | 1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f} | Dalga Puanı:{item['dalga_puan']:.0f})")
+    elif "1 SAAT YAKALA" in strat_upper:
+      satirlar.append(f"• ⚫⚫⚫ {strat} (1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f} | Dalga Puanı:{item['dalga_puan']:.0f})")
+    else:
+      satirlar.append(f"• 🟣 {strat}")
+  return satirlar
+
+
+def cifte_alarm_mi(item):
+  """👑 yalnızca 1 Saat Yakala ve DELİRDİ 1 Saat birlikte geldiğinde yanar."""
+  adlar = [s.upper() for s in item["stratejiler"]]
+  return ("DELİRDİ 1 SAAT" in adlar) and ("1 SAAT YAKALA" in adlar)
+
+
+def cifte_alarm_mesajlari(sinyaller):
+  """👑 mesajları; sırası ve görünümü önceki düzenle aynıdır. [(mesaj, hisseler)] döner."""
+  mesajlar = []
+  for i in range(0, len(sinyaller), 3):
+    grup = sinyaller[i:i + 3]
+    satirlar = ["----------------------------------------"]
+    for item in grup:
+      satirlar.append(f"👑🚨 DİKKAT: 1S ÇİFTE ALARM 👑🚨 🟦 {item['temiz_isim']} 🟦 | Fiyat: ₺{item['fiyat']:.2f}")
+      yazi = f"{item['sektor_emoji']} {item['sektor']}"
+      if item["sektor_sira"] is not None:
+        yazi += f" {item['sektor_sira'] + 1}."
+      if item["gun_hacim"] is not None:
+        yazi += f" | Hacim:{item['gun_hacim']:.1f}x"
+      satirlar.append(f"{yazi} | Puan:{item['puan'] + item['sektor_puan']:.0f}")
+      satirlar.extend(tarama_satirlari(item))
+      satirlar.append("----------------------------------------")
+    mesajlar.append(("\n".join(satirlar), grup))
+  return mesajlar
+
+
+def sektor_mesajlari(sinyaller, durum, ozetler):
+  """👑 dışındaki sinyalleri sektör başlıkları altında en iyiden en kötüye dizer.
+
+  Önce günün sektörleri (1, 2, 3), sonra diğerleri. [(mesaj, hisseler)] döner; ilk mesaj en önemlisidir.
+  """
+  def en_iyi_once(item):
+    return (-(item["puan"] + item["sektor_puan"]), -(item["gun_degisim"] or 0.0), item["temiz_isim"])
+
+  bolumler = []
+  for sira, x in enumerate(durum.get("liste", [])):
+    grup = sorted((s for s in sinyaller if s["sektor_sira"] == sira), key=en_iyi_once)
+    if not grup:
+      continue
+    baslik = [f"🔥 {sira + 1}. {x['ad']} ({x['puan']})"]
+    artanlar = sorted(
+        ((ozet[0], hisse) for hisse, ozet in ozetler.items() if HISSE_SEKTORU.get(hisse) == x["ad"] and ozet[0] > 0),
+        reverse=True,
+    )[:3]
+    if artanlar:
+      baslik.append("📈 Sektörün en iyileri: " + " | ".join(f"{hisse} %{d:+.1f}" for d, hisse in artanlar))
+    bolumler.append((baslik, grup, True))
+  diger = sorted((s for s in sinyaller if s["sektor_sira"] is None), key=en_iyi_once)
+  if diger:
+    bolumler.append((["📋 DİĞER SEKTÖRLER"], diger, False))
+
+  cizgi = "━━━━━━━━━━━━━━━━"
+  mesajlar, satirlar, hisseler = [], [], []
+
+  def bitir():
+    nonlocal satirlar, hisseler
+    if hisseler:
+      mesajlar.append(("\n".join(satirlar), hisseler))
+    satirlar, hisseler = [], []
+
+  for baslik, grup, onde in bolumler:
+    basladi = False
+    for no, item in enumerate(grup):
+      madalya = ("🥇", "🥈", "🥉")[no] if onde and no < 3 else f"{no + 1}." if onde else "🚀"
+      yazi = f"{madalya} 🟦 {item['temiz_isim']} 🟦 | Fiyat: ₺{item['fiyat']:.2f}"
+      if item["gun_degisim"] is not None:
+        yazi += f" | Gün:%{item['gun_degisim']:+.1f}"
+      para = item["sektor_emoji"].replace("🔥", "").replace("🏷️", "")
+      alt = [] if onde else [item["sektor"]]
+      if item["gun_hacim"] is not None:
+        alt.append(f"{para} Hacim:{item['gun_hacim']:.1f}x".strip())
+      alt.append(f"Puan:{item['puan'] + item['sektor_puan']:.0f}")
+      parca = [yazi, " | ".join(alt)] + tarama_satirlari(item) + [""]
+      if hisseler and (len(hisseler) >= MESAJ_MAX_HISSE or len("\n".join(satirlar + baslik + parca).encode("utf-8")) > MESAJ_MAX_BAYT):
+        bitir()
+        satirlar += [cizgi, baslik[0] + (" (devam)" if basladi else "")] + ([] if basladi else baslik[1:])
+      elif not basladi:
+        satirlar += [cizgi] + baslik
+      basladi = True
+      satirlar += parca
+      hisseler.append(item)
+  bitir()
+  return mesajlar
+
+
 def run_scanner(provider=None):
   if not piyasa_zaman_kontrolu():
     print("Manuel tetikleme algılanmadı veya seans dışı (FORCE_RUN aktif değil). Tarama atlanıyor.")
@@ -1307,15 +1420,16 @@ def run_scanner(provider=None):
       tum_hafiza["sektor"] = yeni_durum
       hafiza_degisti = True
     sektor_sirasi = {x["ad"]: i for i, x in enumerate(yeni_durum["liste"])}
-    sektor_satiri = sektor_basligi(yeni_durum)
+    print(sektor_basligi(yeni_durum))  # Yalnızca ekrana/log'a yazılır, mesajlara eklenmez
   except Exception as e:
     print(f"[Hata] Günün sektörleri: {e}")
-    sektor_sirasi, sektor_satiri = {}, None
+    sektor_sirasi, yeni_durum = {}, {}
   for item in toplanan_sinyaller:
     item["sektor"] = HISSE_SEKTORU.get(item["temiz_isim"], "Belirsiz")
     item["sektor_sira"] = sektor_sirasi.get(item["sektor"])
     ozet = gun_ozetleri.get(item["temiz_isim"])
     item["gun_hacim"] = ozet[1] if ozet else None
+    item["gun_degisim"] = ozet[0] if ozet else None
     item["sektor_kademe"], item["sektor_emoji"], item["sektor_puan"] = sektor_etiketi(item["sektor_sira"], ozet)
 
   if hafiza_degisti:
@@ -1323,66 +1437,20 @@ def run_scanner(provider=None):
 
   if toplanan_sinyaller:
     toplanan_sinyaller.sort(key=lambda x: (x["ozel_oncelik"] == 4, x["sektor_kademe"], x["sektor_puan"], x["ozel_oncelik"], len(x["stratejiler"]), x["puan"]), reverse=False)
+    cifteler = [x for x in toplanan_sinyaller if cifte_alarm_mi(x)]
+    digerleri = [x for x in toplanan_sinyaller if not cifte_alarm_mi(x)]
 
-    grup_boyutu = 3
-    for i in range(0, len(toplanan_sinyaller), grup_boyutu):
-      alt_grup = toplanan_sinyaller[i:i + grup_boyutu]
-      mesaj_satirlari = [sektor_satiri] if sektor_satiri else []
-      mesaj_satirlari.append("----------------------------------------")
-
-      for item in alt_grup:
-        strats_upper = [s.upper() for s in item["stratejiler"]]
-        has_both_1h = ("DELİRDİ 1 SAAT" in strats_upper) and ("1 SAAT YAKALA" in strats_upper)
-        strat_count = len(item["stratejiler"])
-
-        if has_both_1h:
-          prefix = "👑🚨 DİKKAT: 1S ÇİFTE ALARM 👑🚨"
-        elif strat_count >= 3:
-          prefix = "🚀🚀🚀 Hisse:"
-        elif strat_count == 2:
-          prefix = "🚀🚀 Hisse:"
-        else:
-          prefix = "🚀 Hisse:"
-
-        mesaj_satirlari.append(f"{prefix} 🟦 {item['temiz_isim']} 🟦 | Fiyat: ₺{item['fiyat']:.2f}")
-        sektor_yazi = f"{item['sektor_emoji']} {item['sektor']}"
-        if item["sektor_sira"] is not None:
-          sektor_yazi += f" {item['sektor_sira'] + 1}."
-        if item["gun_hacim"] is not None:
-          sektor_yazi += f" | Hacim:{item['gun_hacim']:.1f}x"
-        mesaj_satirlari.append(f"{sektor_yazi} | Puan:{item['puan'] + item['sektor_puan']:.0f}")
-
-        for strat in item["stratejiler"]:
-          strat_upper = strat.upper()
-          if "BULUT KIRILIMI" in strat_upper:
-            b = item["bulut"]
-            mesaj_satirlari.append(f"• ⚡⚡⚡ {strat} ({b['sart']}/4 | Kutu:%{b['kutu']:.0f} | Gün:%{b['gunluk']:+.1f})")
-          elif "HULL BULUT" in strat_upper:
-            b = item["hull"]
-            mesaj_satirlari.append(f"• 🟩🟩🟩 {strat} (HMA9:{b['hma']:.2f} | Span A:{b['span_a']:.2f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f})")
-          elif "DALGA 26" in strat_upper:
-            b = item["dalga26"]
-            mesaj_satirlari.append(f"• 🌊🌊🌊 {strat} (Kutu:%{b['kutu']:.0f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f} | Gün:%{b['gunluk']:+.1f})")
-          elif "ÖNCÜ KIRILIM" in strat_upper:
-            b = item["oncu"]
-            mesaj_satirlari.append(f"• 🚀🚀🚀 {strat} (15d Hacim:{b['hacim']:.1f}x | Gün:%{b['gunluk']:+.1f} | Sınır:{b['sinir']:.2f})")
-          elif "DELİRDİ" in strat_upper and "1 SAAT" in strat_upper:
-            mesaj_satirlari.append(f"• 💥💥💥 {strat} (1s RVOL:{item['rvol_1h']:.2f} | 1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f} | Dalga Puanı:{item['dalga_puan']:.0f})")
-          elif "1 SAAT YAKALA" in strat_upper:
-            mesaj_satirlari.append(f"• ⚫⚫⚫ {strat} (1s RSI:{item['rsi_1h']:.1f} | 1s Konum:%{item['konum_1h']:.1f} | Dalga Puanı:{item['dalga_puan']:.0f})")
-          else:
-            mesaj_satirlari.append(f"• 🟣 {strat}")
-
-        mesaj_satirlari.append("----------------------------------------")
-
-      final_mesaj = "\n".join(mesaj_satirlari)
+    # Telefonda en son gelen en üstte durur: önce önemsizler, en son 👑 gönderilir
+    gonderilecek = sektor_mesajlari(digerleri, yeni_durum, gun_ozetleri)[::-1]
+    gonderilecek += cifte_alarm_mesajlari(cifteler)
+    for final_mesaj, alt_grup in gonderilecek:
       if not send_ntfy(final_mesaj, "BIST Sinyal Raporu"):
         # Gitmeyen bildirimi hafızadan sil ki sonraki taramada yeniden denensin
         for item in alt_grup:
           for kural in item["kurallar"]:
             tum_hafiza["kayitlar"].get(kural, {}).pop(item["ticker"], None)
         hafiza_kaydet(tum_hafiza)
-      time.sleep(0.4)
+      time.sleep(1.1)  # ntfy saniyeye göre sıralar; mesajların sırası karışmasın
 
   print("\nTüm Hisseler tarandı ve süreç tamamlandı.")
 
