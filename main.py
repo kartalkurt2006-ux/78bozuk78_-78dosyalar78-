@@ -30,6 +30,133 @@ TZ_TR = pytz.timezone("Europe/Istanbul")
 # Ntfy Kanal Ayarı
 NTFY_URL = "https://ntfy.sh/borsa_senet"
 
+# --- GÜNÜN SEKTÖRLERİ ---
+SEKTOR_BASLANGIC = (10, 30)  # Açılış yanıltmasın diye sektörler bu saatten sonra seçilir
+SEKTOR_YENILEME_SN = 3600  # Sıralama en az bu kadar saniyede bir yenilenir
+SEKTOR_MIN_HISSE = 4  # Verisi gelen hisse sayısı bundan azsa sektör yarışmaz
+SEKTOR_MIN_FARK = 0.3  # Sektörün ortadaki hissesi piyasadan en az bu kadar (puan) iyi olmalı
+SEKTOR_MIN_ARTAN = 60.0  # Sektördeki hisselerin en az yüzde kaçı artıda olmalı
+SEKTOR_MIN_PUAN = 40  # Puanı bundan düşük sektör öne çıkmış sayılmaz
+SEKTOR_KORUMA = 8.0  # Listedeki sektöre verilen avantaj; sıralama küçük farkla değişmesin
+SEKTOR_EK_PUAN = (30, 20, 10)  # 1., 2. ve 3. sektörün hisselerine eklenen puan
+HACIM_KADEME = ((3.0, 30), (2.0, 20))  # Öndeki sektörde (hacim katı, ek puan): 💰💰💰 ve 💰💰
+SEKTOR_MAX_GUNLUK = 7.0  # Hisse o gün bundan fazla (%) yükseldiyse ek puan almaz
+SEKTOR_YARISMAZ = {"Diğer Hizmetler"}  # Birbirine benzemeyen şirketler
+
+# Hisse -> sektör. Kaynak: KAP Sektörler sayfası (29.12.2026); bazı gruplar birleştirildi.
+SEKTORLER = {
+    "Savunma": (
+        "ALTNY ASELS ONRYT SDTTR OTKAR FORTE PAPIL KATMR "
+    ),
+    "Sağlık ve İlaç": (
+        "LKMNH MPARK EGEPO TNZTP ANGEN DEVA MEDTR ONCSM ORZAX RTALB TRILC GENIL SELEC ECILC "
+    ),
+    "Gıda ve Tarım": (
+        "AVOD AKHAN ALKLC AEFES ARMGD ATAKP BALSU BANVT BESLR BORSK CEMZY CCOLA DARDL DMRGD DURKN "
+        "EFOR EKIZ EKSUN ELITE ERSU FADE FRIGO GOLDA GOKNR GUNDG KAYSE KENT KRVGD KRSTL KTSKR "
+        "MERKO MEYSU OBAMS OFSYM ORCAY OYLUM PENGD PETUN PINSU PNSUT SEGMN SELVA SOKE TATGD TUKAS "
+        "TBORG ULUUN ULKER VANGD YYLGD AGROT KNFRT OZSUB YAPRK "
+    ),
+    "Tekstil": (
+        "ATEKS ARTMS BLCYT BRKO BRMEN BOSSA DERIM DESA DIRIT ENSRI HATEK ISSEN KRTEK KORDS LUKSK "
+        "MEGAP MNDRS RODRG RUBNS SOHOE SKTAS SNPAM SUNTK YATAS YUNSA "
+    ),
+    "Kağıt ve Mobilya": (
+        "DGNMO GENTS KLSYN ORMA SUMAS YONGA ALKA BAKAB BARMA DURDO TEZOL GIPTA KAPLM KARTN KONKA "
+        "LILAK MNDTR PRZMA SAMAT VKING ADEL "
+    ),
+    "Kimya, Petrol ve Plastik": (
+        "ACSEL AKSA ALKIM AYGAZ BAGFS BAHKM BAYRK BRKSN BRISA DNISI DYOBY EGGUB EPLAS EGPRO EMNIS "
+        "EUREN FRMPL GEDZA GENKM GOODY GUBRF HEKTS ISKPL IZFAS KPEKS KMPUR KRPLS KOPOL KBORU "
+        "MARMR MRSHL MERCN NETGL OZRDN PETKM POLTK RNPOL SANFM SASA SEKUR SEYKM SODSN TARKM TKNKA "
+        "TMPOL TUPRS "
+    ),
+    "Çimento ve Seramik": (
+        "AFYON AKCNS ALBTN BASCM BTCIM BSOKE BIENY BOBET BUCIM CGCAM CMBTN CMENT CIMSA DOGUB "
+        "EGSER GOLTS ISVEA KLKIM KLSER KONYA KUTPO LMKDC NIBAS NUHCM OYAKC QUAGR SERNT MARBL USAK "
+        "YBTAS "
+    ),
+    "Demir Çelik ve Metal": (
+        "AYES BLUME BMSTL BMSCH BRSAN BURCE BURVA CELHA CEMAS CEMTS CUSAN DMSAS DOFER DOKTA EKDMR "
+        "ERBOS ERCB EREGL ISDMR IZMDC KARCL KRDMA KRDMB KRDMD TCKRC KCAER KOCMT MEGMT OZYSR PNLSN "
+        "SARKY TUCLK YKSLN "
+    ),
+    "Otomotiv": (
+        "ASUZU BALAT BFREN DITAS EGEEN FMIZP FROTO JANTS KARSN PARSN TOASO TMSN TTRAK DOAS "
+    ),
+    "Makine ve Elektrikli Cihaz": (
+        "ALCAR ALVES ARCLK ASTOR BNTAS BETAE BVSAN EKOS EMKEL EUPWR FORMT GEREL HATSN HKTM IHEVA "
+        "IMASM KLMSN MAKIM MAKTK MEKAG OZATD SAFKR SNICA SAYAS SILVR SARAE PRKAB ULUSE VESBE "
+        "VESTL YIGIT "
+    ),
+    "Enerji": (
+        "A1YEN AHGAZ AKENR AKFYE AKSEN AKSUE ALFAS ARFYE AYDEM AYEN BESTE BIOEN BIGEN CONSE CWENE "
+        "CANTE CATES ARASE ECOGR ENDAE ENJSA ENERY ESEN GWIND HUNER ENTRA IZENR KLYPV LYDYE MAGEN "
+        "MASFN METEN MOGAN NTGAZ NATEN ODAS PAMEL SMRTG TATEN VEYAS ZEDUR ZOREN "
+    ),
+    "Madencilik": (
+        "CVKMD PRKME RUZYE TRMET TRENJ TRALT VSNMD "
+    ),
+    "İnşaat": (
+        "AKFIS ANELE BRLSM DAPGM EDIP ENKAI GESAN GLRMK KUYAS ORGE SANEL TURGG UCAYM YAYLA YYAPI "
+    ),
+    "Gayrimenkul (GYO)": (
+        "ADGYO AAGYO AHSGY AKFGY AKSGY AKMGY ALGYO ASGYO ATAGY AGYO AVGYO AVPGY BKRGY BASGZ BEGYO "
+        "DZGYO DGGYO EGEGY EKGYO EYGYO FZLGY HLGYO IDGYO ISGYO KZBGY KLGYO KGYO KRGYO KZGYO LXGYO "
+        "MRGYO MHRGY MSGYO NUGYO OZKGY OZGYO PAGYO PSGYO PEKGY RYGYO SVGYO SRVGY SNGYO SURGY "
+        "SEGYO TRGYO TDGYO TSGYO VKGYO VRGYO YGGYO ZERGY ZGYO ZRGYO ADESE IHLGM RGYAS SONME "
+    ),
+    "Perakende ve Ticaret": (
+        "ARZUM BEYAZ DCTTR INTEM KUVVA PSDTC SANKO TGSAS BIMAS BIZIM CRFSA CASA CITAS DAGI EBEBK "
+        "KIMMR GMTAS KOTON MAVI MEPET MGROS MOPAS SSAAT SUWEN SOKM TKNSA VAKKO "
+    ),
+    "Ulaştırma": (
+        "CLEBI GSDDE GRSEL HRKET HOROZ PASEU PGSUS RYSAS TLMAN TUREX THYAO "
+    ),
+    "Banka": (
+        "AKBNK ALBRK ENPRA ICBCT QNBTR SKBNK GARAN HALKB ISATR ISBTR ISCTR ISKUR KLNMA TSKB VAKBN "
+        "YKBNK "
+    ),
+    "Sigorta": (
+        "AGESA AKGRT ANSGR ANHYT QUICK RAYSG TURSG "
+    ),
+    "Aracı Kurum": (
+        "A1CAP GEDIK GLBMD INFO ISMEN OSMEN OYYAT SKYMD TERA "
+    ),
+    "Leasing, Faktoring ve Varlık": (
+        "KTLEV BRKVY GLCVY SMRVA CRDFA DSTKF GARFA ISFIN LIDFA QNBFK SEKFK ULUFA VAKFA VAKFN "
+    ),
+    "Holding": (
+        "BINHO AGHOL AKYHO ALARK ARSAN ATSYH AVHOL BERA BRYAT COSMO DENGE DERHL DOHOL DUNYH ECZYT "
+        "EUHOL GLYHO GRTHO GSDHO GLRYH SAHOL HEDEF INVEO INVES IEYHO IHLAS IHYAY ISBIR IZINV "
+        "KERVN KLRHO KCHOL LRSHO LYDHO MZHLD METRO MMCAS NTHOL OSTIM OTTO PAHOL POLHO RALYH TAVHL "
+        "TKFEN TRHOL TEHOL TRCAS SISE UFUK UMPAS USHOL UNLU VERUS YESIL "
+    ),
+    "Yatırım Ortaklığı": (
+        "ATLAS EUKYO EUYO ETYAT GRNYO ISYAT MTRYO OYAYO VKFYO BULGS GOZDE HDFGS HUBVC ICUGS ISGSY "
+        "PRDGS VERTU "
+    ),
+    "Bilişim ve Teknoloji": (
+        "ALCTL ARDYZ ARENA ATATP AZTEK BINBN DGATE DESPC DOFRB EDATA EMPAE ESCOM FONET HTTBT "
+        "INGRM INDES INTEK INTET KFEIN KAREL KRONT LINK LOGO MANAS MTRKS MCARD MIATK MOBTL NETAS "
+        "NETCD OBASE ODINE PATEK PENTA PKART REEDR SMART VBTYZ "
+    ),
+    "Spor": (
+        "BJKAS FENER GSRAY TSPOR "
+    ),
+    "Turizm ve Restoran": (
+        "AYCES ATATR AVTUR BYDNR BIGCH DOCO ETILR KSTUR MAALT MARTI MERIT PKENT TABGD TEKTU ULAS "
+        "GZNMI "
+    ),
+    "İletişim ve Medya": (
+        "BIGTK HURGZ IHGZT IHAAS TCELL TTKOM "
+    ),
+    "Diğer Hizmetler": (
+        "GATEG MACKO KONTR YEOTK PCILT SKYLP BORLS CEOEM EKIM ESCAR FLAP LIDER PLTUR "
+    ),
+}
+HISSE_SEKTORU = {hisse: ad for ad, hisseler in SEKTORLER.items() for hisse in hisseler.split()}
+
 # Tek Merkezi Hafıza Dosyası
 MERKEZI_HAFIZA_DOSYASI = "borsa_hafiza.json"
 
@@ -782,6 +909,112 @@ def scan_dalga26(df, pencere=2):
     return None
 
 
+# =========================================================================
+# 🔥 GÜNÜN SEKTÖRLERİ
+# =========================================================================
+def hisse_gun_ozeti(ham_15m, simdi=None):
+  """(gün içi % değişim, hacmin önceki günlerin aynı saatine oranı) döner; bugünün verisi yoksa None."""
+  try:
+    q = onbes_dk_duzenle(ham_15m)
+    if q.empty:
+      return None
+    gun = q.index.normalize()
+    bugun = gun[-1]
+    simdi = simdi or datetime.now(TZ_TR)
+    eski = q[gun < bugun]
+    if bugun.date() != simdi.date() or eski.empty:
+      return None
+    degisim = (float(q["Close"].iloc[-1]) / float(eski["Close"].iloc[-1]) - 1) * 100
+    if not np.isfinite(degisim) or abs(degisim) > 11:  # Bölünme gibi bozuk veri sektörü şaşırtmasın
+      return None
+    dakika = q.index.hour * 60 + q.index.minute
+    ayni_saat = q["Volume"][dakika <= dakika[-1]].groupby(gun[dakika <= dakika[-1]]).sum()
+    gecmis = ayni_saat.iloc[:-1].iloc[-20:].median()
+    return degisim, (float(ayni_saat.iloc[-1] / gecmis) if gecmis > 0 else 1.0)
+  except Exception:
+    return None
+
+
+def sektor_puanlari(ozetler):
+  """Güçlü sektörlerin {ad: 0-100 puan} sözlüğü. Şartları tutmayan sektör listeye girmez."""
+  if len(ozetler) < 50:
+    return {}
+  piyasa = float(np.median([x[0] for x in ozetler.values()]))
+  gruplar = {}
+  for hisse, ozet in ozetler.items():
+    gruplar.setdefault(HISSE_SEKTORU.get(hisse), []).append(ozet)
+  puanlar = {}
+  for ad, grup in gruplar.items():
+    if ad is None or ad in SEKTOR_YARISMAZ or len(grup) < SEKTOR_MIN_HISSE:
+      continue
+    ortanca = float(np.median([x[0] for x in grup]))
+    artan = 100.0 * sum(x[0] > 0 for x in grup) / len(grup)
+    hacim = float(np.median([x[1] for x in grup]))
+    if ortanca <= 0 or ortanca - piyasa < SEKTOR_MIN_FARK or artan < SEKTOR_MIN_ARTAN:
+      continue
+    puanlar[ad] = (
+        50 * min(1.0, (ortanca - piyasa) / 3.0)
+        + 25 * min(1.0, (artan - 50) / 50)
+        + 25 * min(1.0, max(0.0, hacim - 1.0))
+    )
+  return {ad: puan for ad, puan in puanlar.items() if puan >= SEKTOR_MIN_PUAN}
+
+
+def sektorleri_guncelle(durum, ozetler, simdi=None):
+  """Günün ilk 3 sektörünü seçer: gün değişince sıfırlar, gün içinde saatte bir yeniler."""
+  simdi = simdi or datetime.now(TZ_TR)
+  bugun = str(simdi.date())
+  if not isinstance(durum, dict) or durum.get("gun") != bugun:
+    durum = {"gun": bugun, "zaman": 0, "liste": []}
+  if (simdi.hour, simdi.minute) < SEKTOR_BASLANGIC:
+    return durum
+  if durum["liste"] and simdi.timestamp() - durum["zaman"] < SEKTOR_YENILEME_SN:
+    return durum
+  puanlar = sektor_puanlari(ozetler)
+  if not puanlar and len(ozetler) < 50:
+    return durum  # Veri gelmediyse eldeki liste korunur
+  eski = [x["ad"] for x in durum["liste"]]
+  sirali = sorted(puanlar, key=lambda ad: puanlar[ad] + (SEKTOR_KORUMA if ad in eski else 0), reverse=True)[:3]
+  liste = []
+  for sira, ad in enumerate(sirali):
+    if not eski:
+      ok = ""
+    elif ad not in eski:
+      ok = " 🆕"
+    else:
+      ok = " ⬆️" if sira < eski.index(ad) else " ⬇️" if sira > eski.index(ad) else ""
+    liste.append({"ad": ad, "puan": round(puanlar[ad]), "ok": ok})
+  return {"gun": bugun, "zaman": simdi.timestamp(), "liste": liste}
+
+
+def sektor_etiketi(sira, ozet):
+  """(kademe, emoji, ek puan) döner. Kademe: 3 = 🔥💰💰💰, 2 = 🔥💰💰, 1 = 🔥, 0 = diğerleri.
+
+  Hacim, önceki günlerin aynı saatine göredir. Hisse o gün artıda değilse 💰 almaz.
+  """
+  gunluk, hacim = ozet or (0.0, 1.0)
+  gec = gunluk > SEKTOR_MAX_GUNLUK
+  hacimli = gunluk > 0 and hacim >= HACIM_KADEME[1][0]
+  if sira is None:
+    return 0, "💰" if hacimli else "🏷️", 0
+  sektor_puani = SEKTOR_EK_PUAN[sira]
+  if not hacimli:
+    return 1, "🔥", 0 if gec else sektor_puani
+  cok = hacim >= HACIM_KADEME[0][0]
+  puan = sektor_puani + HACIM_KADEME[0 if cok else 1][1]
+  return (3, "🔥💰💰💰", 0 if gec else puan) if cok else (2, "🔥💰💰", 0 if gec else puan)
+
+
+def sektor_basligi(durum):
+  if not durum.get("zaman"):
+    return "🔥 GÜNÜN SEKTÖRLERİ: hesaplanıyor (10:30'da belli olur)"
+  if not durum["liste"]:
+    return "🔥 GÜNÜN SEKTÖRLERİ: şu an öne çıkan sektör yok"
+  return "🔥 GÜNÜN SEKTÖRLERİ: " + " | ".join(
+      f"{i}. {x['ad']} ({x['puan']}){x['ok']}" for i, x in enumerate(durum["liste"], 1)
+  )
+
+
 def hafiza_yukle():
   hafiza = {"kayitlar": {}}
   if os.path.exists(MERKEZI_HAFIZA_DOSYASI):
@@ -812,7 +1045,7 @@ def hafiza_yukle():
               else {"zaman": zaman, "ilk_fiyat": 0.0, "tekrar_sayisi": 1}
           )
 
-  return {"kayitlar": temiz_kayitlar}
+  return {"kayitlar": temiz_kayitlar, "sektor": hafiza.get("sektor", {})}
 
 
 def hafiza_kaydet(hafiza):
@@ -877,6 +1110,7 @@ def run_scanner(provider=None):
   toplanan_sinyaller = []
   hafiza_degisti = False
   verisiz = []
+  gun_ozetleri = {}
 
   chunk_size = 40
   stock_chunks = [STOCKS[i:i + chunk_size] for i in range(0, len(STOCKS), chunk_size)]
@@ -949,6 +1183,9 @@ def run_scanner(provider=None):
           verisiz.append(temiz_isim)
           print(f"  > {clean_ticker} inceleniyor... [VERİ YOK]")
           continue
+        ozet = hisse_gun_ozeti(ham_15m)
+        if ozet:
+          gun_ozetleri[temiz_isim] = ozet
         df_1h = son_bos_mumu_at(saatlik_mum_uret(ham_15m))
         if passes_fast_prefilter(df_1h, min_bars=40) and (is_manual_run or veri_bugunun_mu(df_1h)):
           ind_1h = build_1h_indicators(df_1h)
@@ -1063,16 +1300,35 @@ def run_scanner(provider=None):
   if verisiz:
     print(f"\n[Uyarı] {len(verisiz)} hissenin verisi alınamadı, taranmadı: {', '.join(verisiz)}")
 
+  # Sektörler tarama kurallarını etkilemez; yalnızca başlık, etiket ve sıralama içindir
+  try:
+    yeni_durum = sektorleri_guncelle(tum_hafiza.get("sektor"), gun_ozetleri)
+    if yeni_durum != tum_hafiza.get("sektor"):
+      tum_hafiza["sektor"] = yeni_durum
+      hafiza_degisti = True
+    sektor_sirasi = {x["ad"]: i for i, x in enumerate(yeni_durum["liste"])}
+    sektor_satiri = sektor_basligi(yeni_durum)
+  except Exception as e:
+    print(f"[Hata] Günün sektörleri: {e}")
+    sektor_sirasi, sektor_satiri = {}, None
+  for item in toplanan_sinyaller:
+    item["sektor"] = HISSE_SEKTORU.get(item["temiz_isim"], "Belirsiz")
+    item["sektor_sira"] = sektor_sirasi.get(item["sektor"])
+    ozet = gun_ozetleri.get(item["temiz_isim"])
+    item["gun_hacim"] = ozet[1] if ozet else None
+    item["sektor_kademe"], item["sektor_emoji"], item["sektor_puan"] = sektor_etiketi(item["sektor_sira"], ozet)
+
   if hafiza_degisti:
     hafiza_kaydet(tum_hafiza)
 
   if toplanan_sinyaller:
-    toplanan_sinyaller.sort(key=lambda x: (x["ozel_oncelik"], len(x["stratejiler"]), x["puan"]), reverse=False)
+    toplanan_sinyaller.sort(key=lambda x: (x["ozel_oncelik"] == 4, x["sektor_kademe"], x["sektor_puan"], x["ozel_oncelik"], len(x["stratejiler"]), x["puan"]), reverse=False)
 
     grup_boyutu = 3
     for i in range(0, len(toplanan_sinyaller), grup_boyutu):
       alt_grup = toplanan_sinyaller[i:i + grup_boyutu]
-      mesaj_satirlari = ["----------------------------------------"]
+      mesaj_satirlari = [sektor_satiri] if sektor_satiri else []
+      mesaj_satirlari.append("----------------------------------------")
 
       for item in alt_grup:
         strats_upper = [s.upper() for s in item["stratejiler"]]
@@ -1089,6 +1345,12 @@ def run_scanner(provider=None):
           prefix = "🚀 Hisse:"
 
         mesaj_satirlari.append(f"{prefix} 🟦 {item['temiz_isim']} 🟦 | Fiyat: ₺{item['fiyat']:.2f}")
+        sektor_yazi = f"{item['sektor_emoji']} {item['sektor']}"
+        if item["sektor_sira"] is not None:
+          sektor_yazi += f" {item['sektor_sira'] + 1}."
+        if item["gun_hacim"] is not None:
+          sektor_yazi += f" | Hacim:{item['gun_hacim']:.1f}x"
+        mesaj_satirlari.append(f"{sektor_yazi} | Puan:{item['puan'] + item['sektor_puan']:.0f}")
 
         for strat in item["stratejiler"]:
           strat_upper = strat.upper()
