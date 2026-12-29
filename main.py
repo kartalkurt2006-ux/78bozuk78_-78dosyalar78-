@@ -249,6 +249,30 @@ def hacim_carpani_1h(df, simdi=None):
   return 60.0 / min(60.0, max(float(MIN_GECEN_DK), gecen_dk))
 
 
+def saat_ici_hacim_orani(ham_15m, mum_sayisi=None):
+  """Hacmi, aynı hissenin önceki günlerde AYNI saatteki olağan hacmiyle kıyaslar.
+
+  Açılışta hacim her gün yüksektir; günün geri kalanına bölünürse her hisse patlamış görünür.
+  mum_sayisi verilmezse içinde bulunulan saatin başından son 15 dakikalık muma kadar olan hacim,
+  verilirse son mum_sayisi adet mum kıyaslanır. Yeterli geçmiş yoksa None döner.
+  """
+  q = onbes_dk_duzenle(ham_15m)
+  q = q[q["Volume"] > 0]
+  if q.empty:
+    return None
+  son = q.index[-1]
+  gun = q.index.normalize()
+  dakika = q.index.hour * 60 + q.index.minute
+  bitis = son.hour * 60 + son.minute
+  bas = son.hour * 60 if mum_sayisi is None else max(600, bitis - 15 * (mum_sayisi - 1))
+  dilim = q["Volume"][(dakika >= bas) & (dakika <= bitis)]
+  toplam = dilim.groupby(gun[(dakika >= bas) & (dakika <= bitis)]).sum()
+  gecmis = toplam[toplam.index < son.normalize()].iloc[-20:]
+  if len(gecmis) < 3 or gecmis.median() <= 0:
+    return None
+  return float(toplam.iloc[-1] / gecmis.median())
+
+
 def passes_fast_prefilter(df, min_bars=40):
   """Ağır indikatör hesaplamalarına girmeden önce bar sayısı, NaN ve sıfır hacim kontrolü yapar."""
   if df is None or df.empty or len(df) < min_bars:
@@ -685,6 +709,9 @@ def scan_oncu_kirilim(ham_15m, df_1h):
       if len(eski) < 12:
         continue
       hacim = (v[n] + v[n - 1]) / 2 / eski.mean()
+      saat_orani = saat_ici_hacim_orani(q.iloc[:n + 1], 2)
+      if saat_orani is not None:
+        hacim = min(hacim, saat_orani)
       onceki = c[gun < gun[n]]
       gunluk = (c[n] / onceki[-1] - 1) * 100 if len(onceki) else 0.0
       if hacim < ONCU_HACIM or gunluk > ONCU_MAX_GUNLUK:
@@ -930,6 +957,10 @@ def run_scanner(provider=None):
 
           rsi_1h = ind_1h["rsi"]
           plus_di_1h = ind_1h["plus_di"]
+          # Hacim hem son 20 saate hem de önceki günlerin aynı saatine göre yüksek olmalı
+          saat_orani = saat_ici_hacim_orani(ham_15m)
+          if saat_orani is not None:
+            ind_1h["rvol_tahmini"] = min(ind_1h["rvol_tahmini"], saat_orani)
           rvol_1h = ind_1h["rvol_tahmini"]
           wave_breakout_1h = ind_1h["wave_breakout"]
           hma20_1h_curr = ind_1h["hma20_curr"]
