@@ -1000,7 +1000,7 @@ def run_scanner(provider=None):
 
           # ☁️ BULUT KIRILIMI
           bulut = scan_bulut_kirilimi(df_1h)
-          if bulut and kayit_guncelle("bulut_kirilimi_1h"):
+          if bulut and kayit_guncelle("bulut_kirilimi_1h", str(df_1h.index[-1])):  # Süren sinyal tekrarlanmaz
             tetiklenen_str.append("BULUT KIRILIMI")
             toplam_puan += 40.0
 
@@ -1094,13 +1094,13 @@ def run_scanner(provider=None):
           strat_upper = strat.upper()
           if "BULUT KIRILIMI" in strat_upper:
             b = item["bulut"]
-            mesaj_satirlari.append(f"• ☁️☁️☁️ {strat} ({b['sart']}/4 | Kutu:%{b['kutu']:.0f} | Gün:%{b['gunluk']:+.1f})")
+            mesaj_satirlari.append(f"• ⚡⚡⚡ {strat} ({b['sart']}/4 | Kutu:%{b['kutu']:.0f} | Gün:%{b['gunluk']:+.1f})")
           elif "HULL BULUT" in strat_upper:
             b = item["hull"]
             mesaj_satirlari.append(f"• 🟩🟩🟩 {strat} (HMA9:{b['hma']:.2f} | Span A:{b['span_a']:.2f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f})")
           elif "DALGA 26" in strat_upper:
             b = item["dalga26"]
-            mesaj_satirlari.append(f"• 🟢🟢🟢 {strat} (Kutu:%{b['kutu']:.0f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f} | Gün:%{b['gunluk']:+.1f})")
+            mesaj_satirlari.append(f"• 🌊🌊🌊 {strat} (Kutu:%{b['kutu']:.0f} | +DI:{b['di']:.0f} | MFI:{b['mfi']:.0f} | Gün:%{b['gunluk']:+.1f})")
           elif "ÖNCÜ KIRILIM" in strat_upper:
             b = item["oncu"]
             mesaj_satirlari.append(f"• 🚀🚀🚀 {strat} (15d Hacim:{b['hacim']:.1f}x | Gün:%{b['gunluk']:+.1f} | Sınır:{b['sinir']:.2f})")
