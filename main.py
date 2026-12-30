@@ -27,6 +27,12 @@ DALGA26_ONAY_SURESI = 9  # Onay, kırılımdan sonra en fazla kaç mum içinde a
 DIP_ESIK = 0.35  # DİPTEN DÖNÜŞ: 34 mumluk kutunun bu kadarı son 2 mumda yukarı kırılmalı
 AZ_OZ = True  # True: yalnızca seçilmiş hisseler mesaj olur. False: her sinyal mesaj olur
 AZ_OZ_HACIM = 1.5  # ÇİFTE ALARM ve güçlü DİPTEN DÖNÜŞ dışında, hacim normalin en az kaç katı olmalı
+SIKISMA_YATAY = 5.0  # SIKIŞMA: son 2 iş gününde (18 mum) tepe ile dip arası en fazla yüzde kaç
+SIKISMA_HACIM = 0.75  # SIKIŞMA: son 1 günün hacmi, önceki 5 günün ortalamasının en fazla kaç katı
+SIKISMA_BANT = 0.15  # SIKIŞMA: Bollinger bandı son 10 iş gününün en dar yüzde kaçında (0.15 = %15)
+SIKISMA_MAX_HISSE = 10  # SIKIŞMA: bandı en çok daralan kaç hisse gönderilir
+SIKISMA_HACIM_GIRDI = 2.0  # HACİM GİRDİ: son iki 15 dakikalık mumun hacmi, aynı saatin olağanının en az kaç katı
+SIKISMA_MAX_UZAK = 3.0  # HACİM GİRDİ: fiyat üst sınırı en fazla yüzde kaç geçmiş olabilir (geç kalma sınırı)
 LOOKBACK_1H = 2  # 1 saatlikte kırılım en fazla kaç mum önce olabilir (eskiden 3)
 TZ_TR = pytz.timezone("Europe/Istanbul")
 
@@ -962,6 +968,77 @@ def scan_dipten_donus(df, pencere=2):
 
 
 # =========================================================================
+# 🧨 SIKIŞMA (1 saatlik: hacim düşer, fiyat yataya sarar, bant daralır; kalkmadan önce haber verir)
+# =========================================================================
+def scan_sikisma(df):
+  """Biten mumlara bakar; fiyat hâlâ yatay aralığın içindeyse {"ust", "alt", "hacim", "darlik"} döner."""
+  try:
+    if len(df) < 112:
+      return None
+    d = df.iloc[:-1]  # Süren mumun hacmi eksik olduğu için sayılmaz
+    c, v = d["Close"], d["Volume"]
+    ust, alt = float(d["High"].iloc[-18:].max()), float(d["Low"].iloc[-18:].min())
+    genislik = (ust / alt - 1) * 100
+    if not 0.5 <= genislik <= SIKISMA_YATAY:  # %0,5'ten dar aralık: işlem görmeyen ya da kilitli hisse
+      return None
+    onceki = float(v.iloc[-54:-9].mean())
+    hacim = float(v.iloc[-9:].mean()) / onceki if onceki > 0 else 1.0
+    if hacim > SIKISMA_HACIM:
+      return None
+    bant = (c.rolling(20).std() / c.rolling(20).mean()).iloc[-90:]
+    if not bant.iloc[-1] <= bant.quantile(SIKISMA_BANT):
+      return None
+    return {"ust": ust, "alt": alt, "hacim": hacim, "darlik": float(bant.iloc[-1] / bant.median())}
+  except Exception as e:
+    print(f"  [Hata] scan_sikisma: {e}")
+    return None
+
+
+def sikismaya_hacim_girdi_mi(x, ham_15m):
+  """Sıkışan hissede fiyat aralığın üst yarısında ya da üst sınırı yeni geçmişken hacim geldiyse katını döner."""
+  if not (x["ust"] + x["alt"]) / 2 <= x["fiyat"] <= x["ust"] * (1 + SIKISMA_MAX_UZAK / 100):
+    return None
+  oran = saat_ici_hacim_orani(ham_15m, 2)
+  return oran if oran is not None and oran >= SIKISMA_HACIM_GIRDI else None
+
+
+def sikisma_sec(sikisanlar, kayitlar, hepsi=False):
+  """Bandı en çok daralan SIKISMA_MAX_HISSE hisseden daha önce bildirilmeyenleri döner.
+
+  Aynı gün ya da fiyat bildirilen aralığın içinde kaldıkça hisse tekrar gönderilmez.
+  """
+  secilen, bugun = [], datetime.now(TZ_TR).date()
+  sikisanlar = [x for x in sikisanlar if x["alt"] <= x["fiyat"] <= x["ust"]]
+  for x in sorted(sikisanlar, key=lambda x: x["darlik"])[:SIKISMA_MAX_HISSE]:
+    eski = kayitlar.get(x["ticker"])
+    ayni = eski and (
+        datetime.fromtimestamp(eski["zaman"], TZ_TR).date() == bugun or eski["alt"] <= x["fiyat"] <= eski["ust"]
+    )
+    if hepsi or not ayni:
+      secilen.append(x)
+  return secilen
+
+
+def hacim_girdi_mesaji(liste):
+  satirlar = ["🧨💰 HACİM GİRDİ - sıkışan hisse hareketleniyor", ""]
+  for x in sorted(liste, key=lambda x: -x["girdi"]):
+    durum = "⬆️ ÜSTÜ GEÇTİ" if x["fiyat"] > x["ust"] else "üst sınıra yakın"
+    satirlar.append(f"🟦 {x['temiz_isim']} 🟦 | Fiyat: ₺{x['fiyat']:.2f} | {durum}")
+    satirlar.append(f"💰 15d Hacim:{x['girdi']:.1f}x | ⬆️ Üst: ₺{x['ust']:.2f} | ⬇️ Alt: ₺{x['alt']:.2f}")
+    satirlar.append("")
+  return "\n".join(satirlar)
+
+
+def sikisma_mesaji(secilen):
+  satirlar = ["🧨 SIKIŞANLAR (1 saatlik) - henüz kalkmadı, izle", ""]
+  for x in secilen:
+    satirlar.append(f"🟦 {x['temiz_isim']} 🟦 | Fiyat: ₺{x['fiyat']:.2f}" + (" | ⬆️ ÜSTÜ GEÇTİ" if x["fiyat"] > x["ust"] else ""))
+    satirlar.append(f"⬆️ Üst: ₺{x['ust']:.2f} | ⬇️ Alt: ₺{x['alt']:.2f} | Hacim:{x['hacim']:.1f}x")
+    satirlar.append("")
+  return "\n".join(satirlar)
+
+
+# =========================================================================
 # 🔥 GÜNÜN SEKTÖRLERİ
 # =========================================================================
 def hisse_gun_ozeti(ham_15m, simdi=None):
@@ -1124,6 +1201,12 @@ def piyasa_zaman_kontrolu():
   return False
 
 
+def elle_liste_zamani():
+  """Hafta sonu ya da 09:30-19:00 dışındaysa True (son otomatik turlar 19:00'dan önce biter)."""
+  simdi = datetime.now(TZ_TR)
+  return simdi.weekday() >= 5 or not (9, 30) <= (simdi.hour, simdi.minute) < (19, 0)
+
+
 def send_ntfy(message, baslik, deneme=3):
   """Başarılıysa True döner; hata olursa birkaç kez yeniden dener."""
   safe_baslik = baslik.encode("ascii", "ignore").decode("ascii")
@@ -1279,6 +1362,9 @@ def run_scanner(provider=None):
 
   simdi_epoch = time.time()
   is_manual_run = os.environ.get("FORCE_RUN", "false").lower() == "true"
+  # FORCE_RUN her saatte çalışır. Seans dışında güncel listenin tamamını gönderir;
+  # seans içinde yalnızca yeni sinyalleri gönderir (15 dakikada bir aynı hisseler gelmesin).
+  tekrar_serbest = is_manual_run and elle_liste_zamani()
 
   print(
       f"[{datetime.now(TZ_TR).strftime('%Y-%m-%d %H:%M:%S')}] Erken Avcı Sistemi Başlatıldı... (Manuel Mod: {is_manual_run})"
@@ -1289,6 +1375,8 @@ def run_scanner(provider=None):
   hafiza_degisti = False
   verisiz = []
   gun_ozetleri = {}
+  sikisanlar = []
+  hacim_girenler = []
 
   chunk_size = 40
   stock_chunks = [STOCKS[i:i + chunk_size] for i in range(0, len(STOCKS), chunk_size)]
@@ -1342,9 +1430,9 @@ def run_scanner(provider=None):
               eski_mum = mevcut_kayit.get("mum")
               ayni = ayni_hareket_mi(eski_mum, mum)
               mevcut_kayit["mum"] = max(eski_mum, mum) if ayni else mum
-              if ayni and not is_manual_run:
+              if ayni and not tekrar_serbest:
                 return False
-            elif not is_manual_run and simdi_epoch - mevcut_kayit.get("zaman", 0) <= COOLDOWN_SECONDS:
+            elif not tekrar_serbest and simdi_epoch - mevcut_kayit.get("zaman", 0) <= COOLDOWN_SECONDS:
               return False
             mevcut_kayit["zaman"] = simdi_epoch
           else:
@@ -1433,6 +1521,21 @@ def run_scanner(provider=None):
           if dalga26 and kayit_guncelle("dalga26_onay", dalga26["mum"]):
             tetiklenen_str.append("DALGA 26 ONAYLANDI")
             toplam_puan += 25.0
+
+          # 🧨 SIKIŞMA (ayrı mesajla gider; diğer taramaları ve puanları etkilemez)
+          sikisma = scan_sikisma(df_1h)
+          if sikisma:
+            sikisanlar.append({"temiz_isim": temiz_isim, "ticker": clean_ticker, "fiyat": float(guncel_fiyat), **sikisma})
+          # Şu an sıkışan ya da son 4 günde bildirilmiş sıkışmaya hacim girdi mi?
+          eski_sik = tum_hafiza["kayitlar"].get("sikisma_1h", {}).get(clean_ticker)
+          if eski_sik and simdi_epoch - eski_sik["zaman"] > 4 * 24 * 3600:
+            eski_sik = None
+          aralik = sikisma or eski_sik
+          if aralik and (tekrar_serbest or not (eski_sik and eski_sik.get("hacim_girdi"))):
+            aday = {"temiz_isim": temiz_isim, "ticker": clean_ticker, "fiyat": float(guncel_fiyat), "ust": aralik["ust"], "alt": aralik["alt"]}
+            aday["girdi"] = sikismaya_hacim_girdi_mi(aday, ham_15m)
+            if aday["girdi"]:
+              hacim_girenler.append(aday)
 
           # 🎯 DİPTEN DÖNÜŞ
           dipten = scan_dipten_donus(df_1h)
@@ -1524,6 +1627,18 @@ def run_scanner(provider=None):
   if hafiza_degisti:
     hafiza_kaydet(tum_hafiza)
 
+  sikisma_kayit = tum_hafiza["kayitlar"].setdefault("sikisma_1h", {})
+  girenler = {x["ticker"] for x in hacim_girenler}
+  yeni_sikisan = sikisma_sec([x for x in sikisanlar if x["ticker"] not in girenler], sikisma_kayit, tekrar_serbest)
+  for x in yeni_sikisan:
+    x["fiyat"] = provider.get_live_price(x["ticker"], x["fiyat"])
+  yeni_sikisan = [x for x in yeni_sikisan if x["fiyat"] >= x["alt"]]  # Aşağı kırmışsa gönderilmez
+  if yeni_sikisan and send_ntfy(sikisma_mesaji(yeni_sikisan), "BIST Sikisma"):
+    for x in yeni_sikisan:
+      sikisma_kayit[x["ticker"]] = {"zaman": simdi_epoch, "ust": x["ust"], "alt": x["alt"], "ilk_fiyat": x["fiyat"], "tekrar_sayisi": 1}
+    hafiza_kaydet(tum_hafiza)
+    time.sleep(1.1)
+
   if toplanan_sinyaller:
     toplanan_sinyaller.sort(key=lambda x: (x["ozel_oncelik"] == 4, x["sektor_kademe"], x["sektor_puan"], x["ozel_oncelik"], len(x["stratejiler"]), x["puan"]), reverse=False)
     cifteler = [x for x in toplanan_sinyaller if cifte_alarm_mi(x)]
@@ -1540,6 +1655,17 @@ def run_scanner(provider=None):
             tum_hafiza["kayitlar"].get(kural, {}).pop(item["ticker"], None)
         hafiza_kaydet(tum_hafiza)
       time.sleep(1.1)  # ntfy saniyeye göre sıralar; mesajların sırası karışmasın
+
+  # En son gönderilir ki telefonda en üstte dursun
+  for x in hacim_girenler:
+    x["fiyat"] = provider.get_live_price(x["ticker"], x["fiyat"])
+  hacim_girenler = [x for x in hacim_girenler if x["fiyat"] >= x["alt"]]
+  if hacim_girenler and send_ntfy(hacim_girdi_mesaji(hacim_girenler), "BIST Hacim Girdi"):
+    for x in hacim_girenler:
+      sikisma_kayit[x["ticker"]] = {
+          "zaman": simdi_epoch, "ust": x["ust"], "alt": x["alt"], "ilk_fiyat": x["fiyat"], "tekrar_sayisi": 1, "hacim_girdi": True,
+      }
+    hafiza_kaydet(tum_hafiza)
 
   print("\nTüm Hisseler tarandı ve süreç tamamlandı.")
 
