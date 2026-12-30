@@ -30,6 +30,13 @@ TZ_TR = pytz.timezone("Europe/Istanbul")
 # Ntfy Kanal Ayarı
 NTFY_URL = "https://ntfy.sh/borsa_senet"
 
+# --- 🎯 ERKEN FIRSAT ---
+ERKEN_MAX_GUNLUK = 2.0  # Hisse o gün en fazla bu kadar (%) yükselmiş olmalı
+ERKEN_MAX_RSI = 70.0  # 1 saatlik RSI en fazla bu olmalı
+ERKEN_MIN_TARAMA = 2  # Hissede şu an geçerli olan tarama sayısı en az bu olmalı
+ERKEN_MAX_HISSE = 10  # Bir taramada listelenen en çok hisse
+ERKEN_EN_USTTE = True  # True: telefonda 👑'nin üstünde, False: 👑'nin hemen altında durur
+
 # --- GÜNÜN SEKTÖRLERİ ---
 MESAJ_MAX_HISSE = 6  # Bir mesajdaki en çok hisse sayısı (👑 dışındakiler)
 MESAJ_MAX_BAYT = 3300  # ntfy 4096 bayttan uzun mesajı dosyaya çevirir
@@ -1119,6 +1126,66 @@ def tarama_satirlari(item):
   return satirlar
 
 
+TARAMA_EMOJI = {
+    "1 Saat Yakala": "⚫", "DELİRDİ 1 Saat": "💥", "DELİRDİ 1 Saat (ERKEN)": "💥",
+    "ÖNCÜ KIRILIM": "🚀", "BULUT KIRILIMI": "⚡", "HULL BULUT": "🟩", "DALGA 26 ONAYLANDI": "🌊",
+}
+
+
+def erken_firsat_mi(item):
+  """🎯 Az yükselmiş, RSI'ı aşırı olmayan ve en az iki taramanın birden geçerli olduğu hisse."""
+  gun, rsi = item["gun_degisim"], item["rsi_1h"]
+  return bool(
+      gun is not None and gun <= ERKEN_MAX_GUNLUK and 0 < rsi <= ERKEN_MAX_RSI
+      and len(item["aktif"]) >= ERKEN_MIN_TARAMA
+  )
+
+
+def guclu_mu(item):
+  """⭐ BULUT KIRILIMI ve HULL BULUT aynı hissede şu an birlikte geçerli."""
+  return "BULUT KIRILIMI" in item["aktif"] and "HULL BULUT" in item["aktif"]
+
+
+def erken_firsat_sec(sinyaller):
+  """🎯 listesi: önce ⭐ hisselerin hepsi (👑 olsa da), sonra 👑 dışındaki erken hisseler.
+
+  ⭐ için gün artışı ve RSI şartı aranmaz; BULUT KIRILIMI'nın kendi günlük artış sınırı geçerlidir.
+  """
+  def en_iyi_once(x):
+    return (-len(x["aktif"]), -(x["puan"] + x["sektor_puan"]), x["gun_degisim"] or 0.0, x["temiz_isim"])
+
+  guclu = sorted((x for x in sinyaller if guclu_mu(x)), key=en_iyi_once)
+  diger = sorted((x for x in sinyaller if not guclu_mu(x) and not cifte_alarm_mi(x) and erken_firsat_mi(x)), key=en_iyi_once)
+  return guclu + diger[:max(0, ERKEN_MAX_HISSE - len(guclu))]
+
+
+def erken_firsat_mesajlari(sinyaller):
+  """🎯 mesajları. [(mesaj, hisseler)] döner; ilk mesaj en önemlisidir."""
+  cizgi = "━━━━━━━━━━━━━━━━"
+  baslik = "🎯 ERKEN FIRSAT"
+  aciklama = "⭐ GÜÇLÜ: BULUT + HULL birlikte\nDiğerleri: " if any(guclu_mu(x) for x in sinyaller) else ""
+  aciklama += f"Gün en çok %{ERKEN_MAX_GUNLUK:.0f} | RSI en çok {ERKEN_MAX_RSI:.0f} | en az {ERKEN_MIN_TARAMA} tarama"
+  mesajlar, satirlar, hisseler = [], [cizgi, baslik, aciklama, ""], []
+  for no, item in enumerate(sinyaller, 1):
+    hacim = f" | Hacim:{item['gun_hacim']:.1f}x" if item["gun_hacim"] is not None else ""
+    yildiz = "⭐ GÜÇLÜ " if guclu_mu(item) else ""
+    gun = f" | Gün:%{item['gun_degisim']:+.1f}" if item["gun_degisim"] is not None else ""
+    parca = [
+        f"{no}. {yildiz}🟦 {item['temiz_isim']} 🟦 | Fiyat: ₺{item['fiyat']:.2f}{gun}",
+        f"{item['sektor']} | RSI:{item['rsi_1h']:.0f}{hacim}",
+        "• " + " + ".join(f"{TARAMA_EMOJI.get(x, '🟣')} {x}" for x in item["aktif"]),
+        "",
+    ]
+    if hisseler and len("\n".join(satirlar + parca).encode("utf-8")) > MESAJ_MAX_BAYT:
+      mesajlar.append(("\n".join(satirlar), hisseler))
+      satirlar, hisseler = [cizgi, baslik + " (devam)", ""], []
+    satirlar += parca
+    hisseler.append(item)
+  if hisseler:
+    mesajlar.append(("\n".join(satirlar), hisseler))
+  return mesajlar
+
+
 def cifte_alarm_mi(item):
   """👑 yalnızca 1 Saat Yakala ve DELİRDİ 1 Saat birlikte geldiğinde yanar."""
   adlar = [s.upper() for s in item["stratejiler"]]
@@ -1247,6 +1314,7 @@ def run_scanner(provider=None):
       temiz_isim = clean_ticker.replace(".IS", "")
       tetiklenen_str = []
       tetiklenen_kurallar = []
+      aktif = []
       bulut = None
       hull = None
       dalga26 = None
@@ -1336,10 +1404,12 @@ def run_scanner(provider=None):
           if delirdi_yeni or ((yakala_yeni or oncu_yeni) and delirdi_var):
             tetiklenen_str.append("DELİRDİ 1 Saat")
             toplam_puan += 35.0
+          erken_var = False
           # DELİRDİ (ERKEN): aynı hacim şartı, %80 yerine %70 kırılımı. %80 sinyali varsa ya da
           # aynı hareket için zaten gönderildiyse yazılmaz. ÇİFTE ALARM'a sayılmaz.
           if (not delirdi_var) and (not pd.isna(hma20_1h_curr)) and (close_curr_1h > hma20_1h_curr) and (rvol_1h >= 2.0):
             erken_mum = kirilim_mumu(df_1h, LOOKBACK_1H, DELIRDI_ERKEN_ESIK)
+            erken_var = bool(erken_mum)
             onceki_deli = tum_hafiza["kayitlar"].get("deli_gitan_1h", {}).get(clean_ticker, {}).get("mum")
             if erken_mum and not ayni_hareket_mi(onceki_deli, erken_mum) and kayit_guncelle("deli_gitan_1h_erken", erken_mum):
               tetiklenen_str.append("DELİRDİ 1 Saat (ERKEN)")
@@ -1366,6 +1436,12 @@ def run_scanner(provider=None):
             tetiklenen_str.append("DALGA 26 ONAYLANDI")
             toplam_puan += 25.0
 
+          # Şu an geçerli olan bütün taramalar (daha önce bildirilmiş olanlar dahil), 🎯 için
+          aktif = [ad for ad, var in (
+              ("1 Saat Yakala", yakala_var), ("DELİRDİ 1 Saat", delirdi_var), ("DELİRDİ 1 Saat (ERKEN)", erken_var),
+              ("ÖNCÜ KIRILIM", oncu), ("BULUT KIRILIMI", bulut), ("HULL BULUT", hull), ("DALGA 26 ONAYLANDI", dalga26),
+          ) if var]
+
         if tetiklenen_str:
           if toplam_puan == 0:
             toplam_puan = 25.0
@@ -1391,6 +1467,7 @@ def run_scanner(provider=None):
               "puan": toplam_puan,
               "ozel_oncelik": ozel_oncelik,
               "stratejiler": tetiklenen_str,
+              "aktif": aktif,
               "rsi_1h": ind_1h["rsi"] if ind_1h else 0.0,
               "mfi_1h": ind_1h["mfi"] if ind_1h else 50.0,
               "plus_di_1h": ind_1h["plus_di"] if ind_1h else 0.0,
@@ -1439,10 +1516,17 @@ def run_scanner(provider=None):
     toplanan_sinyaller.sort(key=lambda x: (x["ozel_oncelik"] == 4, x["sektor_kademe"], x["sektor_puan"], x["ozel_oncelik"], len(x["stratejiler"]), x["puan"]), reverse=False)
     cifteler = [x for x in toplanan_sinyaller if cifte_alarm_mi(x)]
     digerleri = [x for x in toplanan_sinyaller if not cifte_alarm_mi(x)]
+    erkenler = erken_firsat_sec(toplanan_sinyaller)
+    erken_isimler = {x["temiz_isim"] for x in erkenler}
+    digerleri = [x for x in digerleri if x["temiz_isim"] not in erken_isimler]
 
-    # Telefonda en son gelen en üstte durur: önce önemsizler, en son 👑 gönderilir
+    # Telefonda en son gelen en üstte durur: önce sektörler, sonra 👑, en son 🎯 gönderilir
     gonderilecek = sektor_mesajlari(digerleri, yeni_durum, gun_ozetleri)[::-1]
-    gonderilecek += cifte_alarm_mesajlari(cifteler)
+    erken_mesajlar = erken_firsat_mesajlari(erkenler)[::-1]
+    if ERKEN_EN_USTTE:
+      gonderilecek += cifte_alarm_mesajlari(cifteler) + erken_mesajlar
+    else:
+      gonderilecek += erken_mesajlar + cifte_alarm_mesajlari(cifteler)
     for final_mesaj, alt_grup in gonderilecek:
       if not send_ntfy(final_mesaj, "BIST Sinyal Raporu"):
         # Gitmeyen bildirimi hafızadan sil ki sonraki taramada yeniden denensin
