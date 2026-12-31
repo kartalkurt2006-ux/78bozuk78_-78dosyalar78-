@@ -1399,6 +1399,20 @@ def sektor_mesajlari(sinyaller, durum, ozetler):
   return mesajlar
 
 
+def gunun_sektorleri_mesaji(durum, ozetler):
+  """Öne çıkan ilk 3 sektör ve o gün en çok yükselen 3'er hissesi. Sinyal değildir, bilgi içindir."""
+  satirlar = ["🔥 GÜNÜN SEKTÖRLERİ", ""]
+  for sira, x in enumerate(durum["liste"], 1):
+    satirlar.append(f"{sira}. {x['ad']} ({x['puan']}){x['ok']}")
+    artanlar = sorted(
+        ((ozet[0], hisse) for hisse, ozet in ozetler.items() if HISSE_SEKTORU.get(hisse) == x["ad"] and ozet[0] > 0),
+        reverse=True,
+    )[:3]
+    satirlar.append("📈 " + " | ".join(f"{hisse} %{deg:+.1f}" for deg, hisse in artanlar))
+    satirlar.append("")
+  return "\n".join(satirlar)
+
+
 def run_scanner(provider=None):
   if not piyasa_zaman_kontrolu():
     print("Manuel tetikleme algılanmadı veya seans dışı (FORCE_RUN aktif değil). Tarama atlanıyor.")
@@ -1707,6 +1721,13 @@ def run_scanner(provider=None):
     for x in yeni_sikisan:
       sikisma_kayit[x["ticker"]] = {"zaman": simdi_epoch, "ust": x["ust"], "alt": x["alt"], "ilk_fiyat": x["fiyat"], "tekrar_sayisi": 1}
     hafiza_kaydet(tum_hafiza)
+    time.sleep(1.1)
+
+  # 🔥 Sektör özeti: sıralama her yenilendiğinde (en çok saatte bir) bir kez gider
+  if yeni_durum.get("liste") and not yeni_durum.get("gonderildi"):
+    if send_ntfy(gunun_sektorleri_mesaji(yeni_durum, gun_ozetleri), "BIST Gunun Sektorleri"):
+      yeni_durum["gonderildi"] = True
+      hafiza_kaydet(tum_hafiza)
     time.sleep(1.1)
 
   if toplanan_sinyaller or erkenler:
