@@ -21,6 +21,7 @@ BULUT_MAX_GUNLUK = 7.0  # Hisse o gün bundan fazla (%) yükseldiyse Bulut Kır�
 ONCU_HACIM = 2.5  # Öncü Kırılım: son iki 15 dakikalık mumun hacmi normalin en az kaç katı
 ONCU_MAX_GUNLUK = 7.0  # Hisse o gün bundan fazla (%) yükseldiyse Öncü Kırılım gelmez
 HULL_PENCERE = 3  # Hull Bulut: HMA9, Span A'yı en fazla kaç mum önce kesmiş olabilir
+HULL15_MIN_DI = 30.0  # HULL 15 DK: 15 dakikalıkta +DI bundan büyük olmalı
 DELIRDI_ERKEN_ESIK = 0.70  # DELİRDİ (ERKEN): kutunun %70'i kırılınca haber verir (asıl sinyal %80)
 DALGA26_KUTU = 26  # Dalga 26: kutu uzunluğu (1 saatlik mum)
 DALGA26_ONAY_SURESI = 9  # Onay, kırılımdan sonra en fazla kaç mum içinde aranır (1 iş günü)
@@ -866,6 +867,25 @@ def scan_oncu_kirilim(ham_15m, df_1h):
     return None
 
 
+def scan_hull_15dk(ham_15m, df_1h):
+  """HULL kuralının 15 dakikalık hali: HMA9 son 3 mumda Span A'yı yukarı kesti, fiyat Span A üstünde,
+  +DI > HULL15_MIN_DI ve > -DI, MFI > 60. Ayrıca fiyat 1 saatlik Span A'nın da üstünde olmalı."""
+  try:
+    sonuc = scan_hull_bulut(onbes_dk_duzenle(ham_15m))
+    if not sonuc or sonuc["di"] <= HULL15_MIN_DI:
+      return None
+    h, l = df_1h["High"], df_1h["Low"]
+
+    def orta(k):
+      return (h.rolling(k).max() + l.rolling(k).min()) / 2
+
+    span_1h = ((orta(9) + orta(26)) / 2).shift(25).iloc[-1]
+    return sonuc if float(df_1h["Close"].iloc[-1]) > span_1h else None
+  except Exception as e:
+    print(f"  [Hata] scan_hull_15dk: {e}")
+    return None
+
+
 # =========================================================================
 # 🌊 DALGA 26 ONAYLANDI (1 saatlik)
 # =========================================================================
@@ -1428,6 +1448,36 @@ def hull_mesajlarini_gonder(provider, hafiza, adaylar, simdi_epoch):
   hafiza_kaydet(hafiza)
 
 
+def hull15_mesajlarini_gonder(provider, hafiza, adaylar, simdi_epoch, hepsi=False):
+  """15 dakikalık HULL'lar; aynı kesişim bir kez gider (seans dışında elle çalıştırınca hepsi)."""
+  kayit = hafiza["kayitlar"].setdefault("hull_15dk", {})
+
+  def ayni_kesisim(x):
+    eski = kayit.get(x["ticker"], {}).get("mum")
+    return bool(eski) and pd.Timestamp(x["hull"]["mum"]) - pd.Timestamp(eski) <= pd.Timedelta(minutes=45)
+
+  yeniler = [x for x in adaylar if hepsi or not ayni_kesisim(x)]
+  for x in yeniler:
+    x["fiyat"] = provider.get_live_price(x["ticker"], x["fiyat"])
+  yeniler.sort(key=lambda x: (-(x["gun_hacim"] or 0.0), x["temiz_isim"]))
+  gruplar = [yeniler[i:i + 10] for i in range(0, len(yeniler), 10)]
+  for no in range(len(gruplar) - 1, -1, -1):
+    satirlar = ["⚡🟢 HULL 15 DK 🟢⚡" + (" (devam)" if no else ""), ""]
+    for x in gruplar[no]:
+      h = x["hull"]
+      gun = f" | Gün:%{x['gun_degisim']:+.1f}" if x["gun_degisim"] is not None else ""
+      hacim = f" | Hacim:{x['gun_hacim']:.1f}x" if x["gun_hacim"] is not None else ""
+      satirlar.append(f"🟦 {x['temiz_isim']} 🟦 | Fiyat: ₺{x['fiyat']:.2f}{gun}")
+      satirlar.append(f"{x['sektor']}{hacim}")
+      satirlar.append(f"⚡ 15d HMA9:{h['hma']:.2f} | Span A:{h['span_a']:.2f} | +DI:{h['di']:.0f} | MFI:{h['mfi']:.0f}")
+      satirlar.append("")
+    if send_ntfy("\n".join(satirlar), "BIST Hull 15dk"):
+      for x in gruplar[no]:
+        kayit[x["ticker"]] = {"zaman": simdi_epoch, "mum": x["hull"]["mum"], "ilk_fiyat": x["fiyat"], "tekrar_sayisi": 1}
+      hafiza_kaydet(hafiza)
+    time.sleep(1.1)
+
+
 def gunun_sektorleri_mesaji(durum, ozetler):
   """Öne çıkan ilk 3 sektör ve o gün en çok yükselen 3'er hissesi. Sinyal değildir, bilgi içindir."""
   satirlar = ["🔥 GÜNÜN SEKTÖRLERİ", ""]
@@ -1469,6 +1519,7 @@ def run_scanner(provider=None):
   hacim_girenler = []
   erken_adaylar = []
   hull_adaylar = []
+  hull15_adaylar = []
 
   chunk_size = 40
   stock_chunks = [STOCKS[i:i + chunk_size] for i in range(0, len(STOCKS), chunk_size)]
@@ -1614,6 +1665,14 @@ def run_scanner(provider=None):
                 "temiz_isim": temiz_isim, "ticker": clean_ticker, "fiyat": float(guncel_fiyat), "hull": hull,
             })
 
+          # ⚡🟢 HULL 15 DK (ayrı mesaj; 1 saatlik HULL listesindeki hisse burada yazılmaz)
+          if not (hull and not yakala_var):
+            hull15 = scan_hull_15dk(ham_15m, df_1h)
+            if hull15:
+              hull15_adaylar.append({
+                  "temiz_isim": temiz_isim, "ticker": clean_ticker, "fiyat": float(guncel_fiyat), "hull": hull15,
+              })
+
           # 🌊 DALGA 26 ONAYLANDI
           dalga26 = scan_dalga26(df_1h)
           if dalga26 and kayit_guncelle("dalga26_onay", dalga26["mum"]):
@@ -1717,7 +1776,7 @@ def run_scanner(provider=None):
   except Exception as e:
     print(f"[Hata] Günün sektörleri: {e}")
     sektor_sirasi, yeni_durum = {}, {}
-  for item in toplanan_sinyaller + erken_adaylar + hull_adaylar:
+  for item in toplanan_sinyaller + erken_adaylar + hull_adaylar + hull15_adaylar:
     item["sektor"] = HISSE_SEKTORU.get(item["temiz_isim"], "Belirsiz")
     item["sektor_sira"] = sektor_sirasi.get(item["sektor"])
     ozet = gun_ozetleri.get(item["temiz_isim"])
@@ -1805,6 +1864,7 @@ def run_scanner(provider=None):
     time.sleep(1.1)
 
   rapor_gonder(ust_mesajlar)
+  hull15_mesajlarini_gonder(provider, tum_hafiza, hull15_adaylar, simdi_epoch, tekrar_serbest)
   hull_mesajlarini_gonder(provider, tum_hafiza, hull_adaylar, simdi_epoch)  # En son gider, telefonda en üstte durur
 
   print("\nTüm Hisseler tarandı ve süreç tamamlandı.")
