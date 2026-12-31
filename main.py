@@ -26,7 +26,11 @@ DALGA26_KUTU = 26  # Dalga 26: kutu uzunluğu (1 saatlik mum)
 DALGA26_ONAY_SURESI = 9  # Onay, kırılımdan sonra en fazla kaç mum içinde aranır (1 iş günü)
 DIP_ESIK = 0.35  # DİPTEN DÖNÜŞ: 34 mumluk kutunun bu kadarı son 2 mumda yukarı kırılmalı
 AZ_OZ = True  # True: yalnızca seçilmiş hisseler mesaj olur. False: her sinyal mesaj olur
-AZ_OZ_HACIM = 1.5  # ÇİFTE ALARM ve güçlü DİPTEN DÖNÜŞ dışında, hacim normalin en az kaç katı olmalı
+AZ_OZ_HACIM = 1.5  # Güçlü DİPTEN DÖNÜŞ dışında, hacim normalin en az kaç katı olmalı
+CIFTE_MAX_HISSE = 5  # 👑 ÇİFTE ALARM: her turda hacmi en yüksek kaç hisse gönderilir
+ERKEN_MAX_GUNLUK = 2.0  # ERKEN FIRSAT: hisse o gün en çok yüzde kaç yükselmiş olabilir (ekside olan da girer)
+ERKEN_MAX_RSI = 70.0  # ERKEN FIRSAT: 1 saatlik RSI en çok kaç olabilir
+ERKEN_MIN_TARAMA = 2  # ERKEN FIRSAT: aynı hissede en az kaç tarama birlikte gelmeli
 SIKISMA_YATAY = 5.0  # SIKIŞMA: son 2 iş gününde (18 mum) tepe ile dip arası en fazla yüzde kaç
 SIKISMA_HACIM = 0.75  # SIKIŞMA: son 1 günün hacmi, önceki 5 günün ortalamasının en fazla kaç katı
 SIKISMA_BANT = 0.15  # SIKIŞMA: Bollinger bandı son 10 iş gününün en dar yüzde kaçında (0.15 = %15)
@@ -1262,15 +1266,58 @@ def cifte_alarm_mi(item):
   return ("DELİRDİ 1 SAAT" in adlar) and ("1 SAAT YAKALA" in adlar)
 
 
+def bulut_hull_mi(item):
+  return bool(item["bulut"]) and bool(item["hull"])
+
+
+def erken_firsat_mi(item):
+  """Hisse henüz fazla yükselmemişken en az ERKEN_MIN_TARAMA tarama birlikte tutuyor. Hacim aranmaz."""
+  if item["gun_degisim"] is None or item["gun_degisim"] > ERKEN_MAX_GUNLUK or item["rsi_1h"] > ERKEN_MAX_RSI:
+    return False
+  return len(item["stratejiler"]) >= ERKEN_MIN_TARAMA or bulut_hull_mi(item)
+
+
+def erken_firsat_mesajlari(sinyaller):
+  """BULUT ile HULL'ın birlikte tuttuğu hisseler başta, sonra tarama sayısı ve puana göre. [(mesaj, hisseler)]"""
+  isaret = {
+      "1 Saat Yakala": "⚫", "DELİRDİ 1 Saat": "💥", "DELİRDİ 1 Saat (ERKEN)": "💥", "ÖNCÜ KIRILIM": "🚀",
+      "BULUT KIRILIMI": "⚡", "HULL BULUT": "🟩", "DALGA 26 ONAYLANDI": "🌊", "DİPTEN DÖNÜŞ": "📍",
+  }
+  sirali = sorted(sinyaller, key=lambda x: (not bulut_hull_mi(x), -len(x["stratejiler"]), -x["puan"], x["temiz_isim"]))
+  mesajlar = []
+  for i in range(0, len(sirali), 10):
+    satirlar = ["━━━━━━━━━━━━━━━━", "🎯 ERKEN FIRSAT" + (" (devam)" if i else ""),
+                f"Gün en çok %{ERKEN_MAX_GUNLUK:g} | RSI en çok {ERKEN_MAX_RSI:g} | en az {ERKEN_MIN_TARAMA} tarama", ""]
+    for no, x in enumerate(sirali[i:i + 10], i + 1):
+      adlar = list(x["stratejiler"])
+      if bulut_hull_mi(x):
+        adlar += [ad for ad in ("BULUT KIRILIMI", "HULL BULUT") if ad not in adlar]
+      satirlar.append(f"{no}. 🟦 {x['temiz_isim']} 🟦 | Fiyat: ₺{x['fiyat']:.2f} | Gün:%{x['gun_degisim']:+.1f}")
+      satirlar.append(f"{x['sektor']} | RSI:{x['rsi_1h']:.0f} | Hacim:{x['gun_hacim']:.1f}x")
+      satirlar.append("• " + " + ".join(f"{isaret.get(ad, '')} {ad}".strip() for ad in adlar))
+      satirlar.append("")
+    mesajlar.append(("\n".join(satirlar), sirali[i:i + 10]))
+  return mesajlar[::-1]
+
+
 def mesaja_deger_mi(item):
-  """AZ_OZ süzgeci: ÇİFTE ALARM ve güçlü DİPTEN DÖNÜŞ her zaman geçer. Diğerlerinde DELİRDİ, ÖNCÜ,
+  """AZ_OZ süzgeci: güçlü DİPTEN DÖNÜŞ her zaman geçer. ÇİFTE ALARM dahil diğerlerinde DELİRDİ, ÖNCÜ,
   BULUT ya da HULL'dan biri ile AZ_OZ_HACIM katı hacim birlikte aranır."""
-  if not AZ_OZ or cifte_alarm_mi(item):
+  if not AZ_OZ:
     return True
   if "DİPTEN DÖNÜŞ" in item["stratejiler"] and item["dipten"]["guclu"]:
     return True
   zayif = {"1 Saat Yakala", "DALGA 26 ONAYLANDI", "DİPTEN DÖNÜŞ"}
   return not set(item["stratejiler"]) <= zayif and (item["gun_hacim"] or 0.0) >= AZ_OZ_HACIM
+
+
+def cifte_sec(sinyaller):
+  """(gönderilecek 👑 hisseler, sınırı aşanlar). Hacmi en yüksek CIFTE_MAX_HISSE hisse seçilir."""
+  if not AZ_OZ:
+    return [x for x in sinyaller if cifte_alarm_mi(x)], []
+  uygun = [x for x in sinyaller if cifte_alarm_mi(x) and (x["gun_hacim"] or 0.0) >= AZ_OZ_HACIM]
+  uygun.sort(key=lambda x: (-x["gun_hacim"], x["temiz_isim"]))
+  return uygun[:CIFTE_MAX_HISSE], uygun[CIFTE_MAX_HISSE:]
 
 
 def cifte_alarm_mesajlari(sinyaller):
@@ -1377,6 +1424,7 @@ def run_scanner(provider=None):
   gun_ozetleri = {}
   sikisanlar = []
   hacim_girenler = []
+  erken_adaylar = []
 
   chunk_size = 40
   stock_chunks = [STOCKS[i:i + chunk_size] for i in range(0, len(STOCKS), chunk_size)]
@@ -1543,6 +1591,22 @@ def run_scanner(provider=None):
             tetiklenen_str.append("DİPTEN DÖNÜŞ")
             toplam_puan += 40.0 if dipten["guclu"] else 20.0
 
+          # 🎯 ERKEN FIRSAT adayı: yeni olsun olmasın, şu an tutan bütün taramalar
+          deli_erken = (
+              not delirdi_var and not pd.isna(hma20_1h_curr) and close_curr_1h > hma20_1h_curr and rvol_1h >= 2.0
+              and kirilim_mumu(df_1h, LOOKBACK_1H, DELIRDI_ERKEN_ESIK) is not None
+          )
+          tutan = [(ad, puan) for ad, puan, var in (
+              ("1 Saat Yakala", 25, yakala_var), ("DELİRDİ 1 Saat", 35, delirdi_var), ("DELİRDİ 1 Saat (ERKEN)", 30, deli_erken),
+              ("ÖNCÜ KIRILIM", 40, oncu), ("BULUT KIRILIMI", 40, bulut), ("HULL BULUT", 25, hull),
+              ("DALGA 26 ONAYLANDI", 25, dalga26), ("DİPTEN DÖNÜŞ", 40, dipten)) if var]
+          if len(tutan) >= ERKEN_MIN_TARAMA:
+            erken_adaylar.append({
+                "temiz_isim": temiz_isim, "ticker": clean_ticker, "fiyat": float(guncel_fiyat), "kurallar": [],
+                "stratejiler": [ad for ad, _ in tutan], "puan": sum(puan for _, puan in tutan),
+                "rsi_1h": ind_1h["rsi"], "bulut": bulut, "hull": hull,
+            })
+
         if tetiklenen_str:
           if toplam_puan == 0:
             toplam_puan = 25.0
@@ -1603,7 +1667,7 @@ def run_scanner(provider=None):
   except Exception as e:
     print(f"[Hata] Günün sektörleri: {e}")
     sektor_sirasi, yeni_durum = {}, {}
-  for item in toplanan_sinyaller:
+  for item in toplanan_sinyaller + erken_adaylar:
     item["sektor"] = HISSE_SEKTORU.get(item["temiz_isim"], "Belirsiz")
     item["sektor_sira"] = sektor_sirasi.get(item["sektor"])
     ozet = gun_ozetleri.get(item["temiz_isim"])
@@ -1612,8 +1676,14 @@ def run_scanner(provider=None):
     item["sektor_kademe"], item["sektor_emoji"], item["sektor_puan"] = sektor_etiketi(item["sektor_sira"], ozet)
 
   # Elenen sinyal "gönderildi" sayılmaz: hacmi artar ya da güçlenirse sonraki taramada mesaj olur
-  elenenler = [x for x in toplanan_sinyaller if not mesaja_deger_mi(x)]
-  toplanan_sinyaller = [x for x in toplanan_sinyaller if mesaja_deger_mi(x)]
+  # ERKEN FIRSAT kendi listesinde gider ve az-öz süzgecine takılmaz
+  # Şartları tuttuğu sürece hisse her turda bu listede gelir
+  erkenler = [x for x in erken_adaylar if erken_firsat_mi(x)]
+  for x in erkenler:
+    x["fiyat"] = provider.get_live_price(x["ticker"], x["fiyat"])
+  erken_adlar = {x["ticker"] for x in erkenler}
+  elenenler = [x for x in toplanan_sinyaller if x["ticker"] not in erken_adlar and not mesaja_deger_mi(x)]
+  toplanan_sinyaller = [x for x in toplanan_sinyaller if x["ticker"] in erken_adlar or mesaja_deger_mi(x)]
   for item in elenenler:
     for kural in item["kurallar"]:
       onceki = item["onceki_kayitlar"].get(kural)
@@ -1639,14 +1709,18 @@ def run_scanner(provider=None):
     hafiza_kaydet(tum_hafiza)
     time.sleep(1.1)
 
-  if toplanan_sinyaller:
+  if toplanan_sinyaller or erkenler:
     toplanan_sinyaller.sort(key=lambda x: (x["ozel_oncelik"] == 4, x["sektor_kademe"], x["sektor_puan"], x["ozel_oncelik"], len(x["stratejiler"]), x["puan"]), reverse=False)
-    cifteler = [x for x in toplanan_sinyaller if cifte_alarm_mi(x)]
-    digerleri = [x for x in toplanan_sinyaller if not cifte_alarm_mi(x)]
+    cifteler, fazla = cifte_sec(toplanan_sinyaller)  # Sınırı aşanlar sonraki turlarda sıraya girmez
+    if fazla:
+      print(f"[Çifte Alarm] Hacmi ilk {CIFTE_MAX_HISSE} dışında kalan {len(fazla)} hisse gönderilmedi.")
+    ayrilan = {x["ticker"] for x in cifteler + fazla} | erken_adlar
+    digerleri = [x for x in toplanan_sinyaller if x["ticker"] not in ayrilan]
 
     # Telefonda en son gelen en üstte durur: önce önemsizler, en son 👑 gönderilir
     gonderilecek = sektor_mesajlari(digerleri, yeni_durum, gun_ozetleri)[::-1]
-    gonderilecek += cifte_alarm_mesajlari(cifteler)
+    gonderilecek += cifte_alarm_mesajlari(cifteler)[::-1]  # Hacmi en yüksek olan en üstte
+    gonderilecek += erken_firsat_mesajlari(erkenler)  # Telefonda ÇİFTE ALARM'ın üstünde durur
     for final_mesaj, alt_grup in gonderilecek:
       if not send_ntfy(final_mesaj, "BIST Sinyal Raporu"):
         # Gitmeyen bildirimi hafızadan sil ki sonraki taramada yeniden denensin
