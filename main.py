@@ -1399,6 +1399,35 @@ def sektor_mesajlari(sinyaller, durum, ozetler):
   return mesajlar
 
 
+def hull_mesajlarini_gonder(provider, hafiza, adaylar, simdi_epoch):
+  """Şartı süren HULL'ları her turda gönderir; bu listeye ilk kez girenler 🆕 ile başta durur."""
+  if not adaylar:
+    return
+  kayit = hafiza["kayitlar"].setdefault("hull_ust_liste", {})
+  with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
+    fiyatlar = list(executor.map(lambda x: provider.get_live_price(x["ticker"], x["fiyat"]), adaylar))
+  for x, fiyat in zip(adaylar, fiyatlar):
+    x["fiyat"] = fiyat
+    x["yeni"] = not ayni_hareket_mi(kayit.get(x["ticker"], {}).get("mum"), x["hull"]["mum"])
+  adaylar = sorted(adaylar, key=lambda x: (not x["yeni"], -(x["gun_hacim"] or 0.0), x["temiz_isim"]))
+  gruplar = [adaylar[i:i + 10] for i in range(0, len(adaylar), 10)]
+  for no in range(len(gruplar) - 1, -1, -1):  # İlk grup en son gider, telefonda en üstte durur
+    satirlar = ["🟢🔔🟢 HULL BULUT 🟢🔔🟢" + (" (devam)" if no else ""), ""]
+    for x in gruplar[no]:
+      h = x["hull"]
+      gun = f" | Gün:%{x['gun_degisim']:+.1f}" if x["gun_degisim"] is not None else ""
+      hacim = f" | Hacim:{x['gun_hacim']:.1f}x" if x["gun_hacim"] is not None else ""
+      satirlar.append(f"{'🆕 ' if x['yeni'] else ''}🟦 {x['temiz_isim']} 🟦 | Fiyat: ₺{x['fiyat']:.2f}{gun}")
+      satirlar.append(f"{x['sektor']}{hacim}")
+      satirlar.append(f"🟩 HMA9:{h['hma']:.2f} | Span A:{h['span_a']:.2f} | +DI:{h['di']:.0f} | MFI:{h['mfi']:.0f}")
+      satirlar.append("")
+    if send_ntfy("\n".join(satirlar), "BIST Hull Bulut"):
+      for x in gruplar[no]:
+        kayit[x["ticker"]] = {"zaman": simdi_epoch, "mum": x["hull"]["mum"], "ilk_fiyat": x["fiyat"], "tekrar_sayisi": 1}
+    time.sleep(1.1)
+  hafiza_kaydet(hafiza)
+
+
 def gunun_sektorleri_mesaji(durum, ozetler):
   """Öne çıkan ilk 3 sektör ve o gün en çok yükselen 3'er hissesi. Sinyal değildir, bilgi içindir."""
   satirlar = ["🔥 GÜNÜN SEKTÖRLERİ", ""]
@@ -1439,6 +1468,7 @@ def run_scanner(provider=None):
   sikisanlar = []
   hacim_girenler = []
   erken_adaylar = []
+  hull_adaylar = []
 
   chunk_size = 40
   stock_chunks = [STOCKS[i:i + chunk_size] for i in range(0, len(STOCKS), chunk_size)]
@@ -1578,6 +1608,12 @@ def run_scanner(provider=None):
             tetiklenen_str.append("HULL BULUT")
             toplam_puan += 25.0
 
+          # 🟢🔔🟢 En üstteki HULL listesi: 1 Saat Yakala'sı olmayan, şartı süren her HULL (hacim aranmaz)
+          if hull and not yakala_var:
+            hull_adaylar.append({
+                "temiz_isim": temiz_isim, "ticker": clean_ticker, "fiyat": float(guncel_fiyat), "hull": hull,
+            })
+
           # 🌊 DALGA 26 ONAYLANDI
           dalga26 = scan_dalga26(df_1h)
           if dalga26 and kayit_guncelle("dalga26_onay", dalga26["mum"]):
@@ -1681,7 +1717,7 @@ def run_scanner(provider=None):
   except Exception as e:
     print(f"[Hata] Günün sektörleri: {e}")
     sektor_sirasi, yeni_durum = {}, {}
-  for item in toplanan_sinyaller + erken_adaylar:
+  for item in toplanan_sinyaller + erken_adaylar + hull_adaylar:
     item["sektor"] = HISSE_SEKTORU.get(item["temiz_isim"], "Belirsiz")
     item["sektor_sira"] = sektor_sirasi.get(item["sektor"])
     ozet = gun_ozetleri.get(item["temiz_isim"])
@@ -1730,6 +1766,7 @@ def run_scanner(provider=None):
       hafiza_kaydet(tum_hafiza)
     time.sleep(1.1)
 
+  sektor_listeleri, ust_mesajlar = [], []
   if toplanan_sinyaller or erkenler:
     toplanan_sinyaller.sort(key=lambda x: (x["ozel_oncelik"] == 4, x["sektor_kademe"], x["sektor_puan"], x["ozel_oncelik"], len(x["stratejiler"]), x["puan"]), reverse=False)
     cifteler, fazla = cifte_sec(toplanan_sinyaller)  # Sınırı aşanlar sonraki turlarda sıraya girmez
@@ -1738,10 +1775,11 @@ def run_scanner(provider=None):
     ayrilan = {x["ticker"] for x in cifteler + fazla} | erken_adlar
     digerleri = [x for x in toplanan_sinyaller if x["ticker"] not in ayrilan]
 
-    # Telefonda en son gelen en üstte durur: önce önemsizler, en son 👑 gönderilir
-    gonderilecek = sektor_mesajlari(digerleri, yeni_durum, gun_ozetleri)[::-1]
-    gonderilecek += cifte_alarm_mesajlari(cifteler)[::-1]  # Hacmi en yüksek olan en üstte
-    gonderilecek += erken_firsat_mesajlari(erkenler)  # Telefonda ÇİFTE ALARM'ın üstünde durur
+    sektor_listeleri = sektor_mesajlari(digerleri, yeni_durum, gun_ozetleri)[::-1]
+    ust_mesajlar = erken_firsat_mesajlari(erkenler)
+    ust_mesajlar += cifte_alarm_mesajlari(cifteler)[::-1]  # Hacmi en yüksek olan en üstte
+
+  def rapor_gonder(gonderilecek):
     for final_mesaj, alt_grup in gonderilecek:
       if not send_ntfy(final_mesaj, "BIST Sinyal Raporu"):
         # Gitmeyen bildirimi hafızadan sil ki sonraki taramada yeniden denensin
@@ -1751,7 +1789,10 @@ def run_scanner(provider=None):
         hafiza_kaydet(tum_hafiza)
       time.sleep(1.1)  # ntfy saniyeye göre sıralar; mesajların sırası karışmasın
 
-  # En son gönderilir ki telefonda en üstte dursun
+  # Telefonda en son gelen en üstte durur. Yukarıdan aşağıya: HULL, ÇİFTE ALARM, ERKEN FIRSAT, HACİM GİRDİ, sektörler
+  rapor_gonder(sektor_listeleri)
+
+  # 🧨💰 HACİM GİRDİ: telefonda ERKEN FIRSAT'ın altında durur
   for x in hacim_girenler:
     x["fiyat"] = provider.get_live_price(x["ticker"], x["fiyat"])
   hacim_girenler = [x for x in hacim_girenler if x["fiyat"] >= x["alt"]]
@@ -1761,6 +1802,10 @@ def run_scanner(provider=None):
           "zaman": simdi_epoch, "ust": x["ust"], "alt": x["alt"], "ilk_fiyat": x["fiyat"], "tekrar_sayisi": 1, "hacim_girdi": True,
       }
     hafiza_kaydet(tum_hafiza)
+    time.sleep(1.1)
+
+  rapor_gonder(ust_mesajlar)
+  hull_mesajlarini_gonder(provider, tum_hafiza, hull_adaylar, simdi_epoch)  # En son gider, telefonda en üstte durur
 
   print("\nTüm Hisseler tarandı ve süreç tamamlandı.")
 
